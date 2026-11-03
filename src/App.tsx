@@ -76,10 +76,14 @@ type ClassicGameRoom = {
   code: string;
   host_id: string;
   guest_id: string | null;
+  host_username: string | null;
+  guest_username: string | null;
+  turn: string;
   status: string;
   current_fen: string;
   current_eval: number;
-  phase: number; //0 = no 1 = first 2 = second
+  sudden_death_phase: number; //0 = no 1 = first 2 = second
+  //sudden_death_leader: string;
   strikes: number;
 };
 
@@ -434,7 +438,7 @@ function App() {
   const [beginText, setBeginText] = useState<string>("");
   const beginPositionRef = useRef("");
 
-  //versus
+  //versusHP
   const [HPGameRoom, setHPGameRoom] = useState<HPGameRoom | null>(null);
   const [isHost, setIsHost] = useState(false);
   const [joinCode, setJoinCode] = useState("");
@@ -448,6 +452,9 @@ function App() {
   const [resultPhase, setResultPhase] = useState<number>(0);
   const [myMultColor, setMyMultColor] = useState<number>(1);
   const [oppMultColor, setOppMultColor] = useState<number>(1);
+
+  //versus Classic
+  const [ClassicGameRoom, setClassicGameRoom] = useState<ClassicGameRoom | null>(null);
 
   const MULT_COLORS: Record<number, string> = {
     1: 'rgba(50, 0, 200, 1)', 2: 'rgb(147, 0, 200)', 3: 'rgb(197, 0, 200)', 4: 'rgb(200, 110, 0)'
@@ -782,11 +789,38 @@ function App() {
     return Math.random().toString(36).substring(2, 8).toUpperCase();
   }
 
-  async function createHPRoom() {
+  type VersusMode = "hp" | "classic";
+
+  const VERSUS_CONFIG = {
+    hp: {
+      table: "hp_game_rooms",
+      setRoom: setHPGameRoom,
+      menuScreen: "versusHPMenu",
+      joinScreen: "versusHP",
+      activeScreen: "versusHP",
+      onUpdate: (room: any) => {
+        if (room.current_fen !== null) setHPPosition(room.current_fen);
+      },
+    },
+    classic: {
+      table: "classic_game_rooms",
+      setRoom: setClassicGameRoom,
+      menuScreen: "versusCMenu",
+      joinScreen: "versusC",
+      activeScreen: "versusC",
+      onUpdate: (room: any) => {
+        // classic-specific updates go here
+      },
+    },
+  } as const;
+
+  async function createRoom(mode: VersusMode) {
     if (!user) return;
+    const config = VERSUS_CONFIG[mode];
     const code = generateCode();
+
     const { data, error } = await supabase
-      .from("hp_game_rooms")
+      .from(config.table)
       .insert({
         code,
         host_id: user.id,
@@ -797,10 +831,11 @@ function App() {
       .single();
 
     if (error) { console.error(error); return; }
-    setHPGameRoom(data);
+
+    config.setRoom(data);
     setIsHost(true);
-    setScreen("versusHPMenu");
-    subscribeToHPRoom(data.id);
+    setScreen(config.menuScreen);
+    subscribeToRoom(data.id, mode);
   }
 
   // Clock state
@@ -1306,28 +1341,18 @@ function App() {
     };
   }, [roomStatus]);
 
-  async function joinHPRoom(code: string) {
+  async function joinRoom(code: string, mode: VersusMode) {
     if (!user) return;
+    const config = VERSUS_CONFIG[mode];
 
-    const { data: room, error } = await supabase
-      .from("hp_game_rooms")
-      .select()
+    // Only claim the room if it's still waiting and has no guest
+    const { data: claimed, error: updateError } = await supabase
+      .from(config.table)
+      .update({ guest_id: user.id, guest_username: myName, status: "active" })
       .eq("code", code.toUpperCase())
       .eq("status", "waiting")
-      .limit(1);
-
-    if (error || !room || room.length === 0) {
-      setMultiplayerError("Room not found or already started.");
-      console.error("join error:", error);
-      return;
-    }
-
-    const foundRoom = room[0];
-
-    const { error: updateError } = await supabase
-      .from("hp_game_rooms")
-      .update({ guest_id: user.id, status: "active", guest_username: myName })
-      .eq("id", foundRoom.id);
+      .is("guest_id", null)
+      .select();
 
     if (updateError) {
       console.error("update error:", updateError);
@@ -1335,27 +1360,22 @@ function App() {
       return;
     }
 
-    // Fetch the updated room separately
-    const { data: updatedRoom, error: fetchError } = await supabase
-      .from("hp_game_rooms")
-      .select()
-      .eq("id", foundRoom.id)
-      .limit(1);
-
-    if (fetchError || !updatedRoom || updatedRoom.length === 0) {
-      console.error("fetch error:", fetchError);
+    if (!claimed || claimed.length === 0) {
+      setMultiplayerError("Room not found or already started.");
       return;
     }
 
-    setHPGameRoom(updatedRoom[0]);
+    config.setRoom(claimed[0]);
     setIsHost(false);
-    setScreen("versusHP");
-    subscribeToHPRoom(updatedRoom[0].id);
+    setScreen(config.joinScreen);
+    subscribeToRoom(claimed[0].id, mode);
   }
 
   const roomChannelRef = useRef<any>(null);
 
-  function subscribeToHPRoom(roomId: string) {
+  function subscribeToRoom(roomId: string, mode: VersusMode) {
+    const config = VERSUS_CONFIG[mode];
+
     if (roomChannelRef.current) {
       supabase.removeChannel(roomChannelRef.current);
     }
@@ -1367,26 +1387,27 @@ function App() {
         {
           event: "UPDATE",
           schema: "public",
-          table: "hp_game_rooms",
-          filter: `id=eq.${roomId}`, // ← this is correct syntax
+          table: config.table,
+          filter: `id=eq.${roomId}`,
         },
         (payload) => {
-          console.log("Room updated:", payload.new); // ← add this to verify it fires
-          const updated = payload.new as HPGameRoom;
-          setHPGameRoom(updated);
+          console.log("Room updated:", payload.new);
+          const updated = payload.new as any;
+
+          (config.setRoom as (r: any) => void)(updated);
           setRoomStatus(updated.status);
-          if(updated.status === "active"){
-            console.log("ACTIVE");
-            setScreen("versusHP");
-          }else{
-            console.log("INACTIVE") + updated.status;
+
+          if (updated.status === "active") {
+            setScreen(config.activeScreen);
+          } else {
+            console.log("INACTIVE: " + updated.status);
           }
-          if(updated.current_fen !== null) setHPPosition(updated.current_fen);
+
+          config.onUpdate(updated);
         }
-        
       )
       .subscribe((status) => {
-        console.log("Subscription status:", status); // ← add this
+        console.log("Subscription status:", status);
       });
 
     roomChannelRef.current = channel;
@@ -1425,11 +1446,12 @@ function App() {
     }
   }*/
 
-  async function findOrCreateHPRoom() {
+  async function findOrCreateRoom(mode: VersusMode) {
     if (!user) return;
+    const config = VERSUS_CONFIG[mode];
 
     const { data: rooms, error } = await supabase
-      .from("hp_game_rooms")
+      .from(config.table)
       .select()
       .eq("status", "waiting")
       .neq("host_id", user.id)
@@ -1439,9 +1461,9 @@ function App() {
     console.log("found rooms:", rooms, "error:", error);
 
     if (rooms && rooms.length > 0) {
-      await joinHPRoom(rooms[0].code);
+      await joinRoom(rooms[0].code, mode);
     } else {
-      await createHPRoom();
+      await createRoom(mode);
     }
   }
 
@@ -5559,14 +5581,14 @@ function App() {
     return (
       <div>
         <button onClick={() => setScreen("title")}>← Back</button>
-        <button onClick={findOrCreateHPRoom}>Quick Match</button>
+        <button onClick={() => findOrCreateRoom("hp")}>Quick Match</button>
         {/* mode 2 UI */}
         <div style={{ padding: "2rem", color: "#e6edf3" }}>
           <h3>VersusHP</h3>
 
           {!HPGameRoom ? (
             <div style={{ display: "flex", flexDirection: "column", gap: 16, maxWidth: 300 }}>
-              <button onClick={createHPRoom}>Create Room</button>
+              <button onClick={() => createRoom("hp")}>Create Room</button>
               <div>
                 <input
                   placeholder="Enter invite code"
@@ -5574,7 +5596,7 @@ function App() {
                   onChange={e => setJoinCode(e.target.value)}
                   style={{ marginRight: 8 }}
                 />
-                <button onClick={() => joinHPRoom(joinCode)}>Join Room</button>
+                <button onClick={() => joinRoom(joinCode, "hp")}>Join Room</button>
               </div>
               {multiplayerError && <p style={{ color: "red" }}>{multiplayerError}</p>}
             </div>
