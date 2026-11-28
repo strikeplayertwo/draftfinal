@@ -12,7 +12,7 @@ import pgnData from "./assets/twic1326.pgn?raw";
 import { createClient, User } from "@supabase/supabase-js";
 //import { C } from 'vitest/dist/chunks/reporters.d.BFLkQcL6.js';
 //import { asyncWrapProviders } from 'async_hooks';
-import { Color, motion } from 'motion/react';
+import { motion } from 'motion/react';
 
 const supabase = createClient(import.meta.env.VITE_SUPABASE_URL, import.meta.env.VITE_SUPABASE_PUBLISHABLE_KEY);
 //aaaaa
@@ -85,6 +85,7 @@ type ClassicGameRoom = {
   sudden_death_phase: number; //0 = no 1 = first 2 = second
   //sudden_death_leader: string;
   strikes: number;
+  winner: string;
 };
 
 type HPGameRoom = {
@@ -375,6 +376,8 @@ function App() {
   const [bigChessPosition, setBigChessPosition] = useState("");
   const [beginPosition, setBeginPosition] = useState("1rk5/8/8/8/4K3/8/8/8 w - - 0 1");
   const [HPPosition, setHPPosition] = useState("rnbkqbnr/pppppppp/8/8/8/8/PPPPPPPP/RNBKQBNR w - - 0 1");
+  const [VCPosition, setVCPosition] = useState("rnbkqbnr/pppppppp/8/8/8/8/PPPPPPPP/RNBKQBNR w - - 0 1");
+  const [VCBigPosition, setVCBigPosition] = useState("rnbkqbnr/pppppppp/8/8/8/8/PPPPPPPP/RNBKQBNR w - - 0 1");
   const [moveFrom, setMoveFrom] = useState('');
   const [oldMove, setOldMove] = useState('');
   const [oldFen, setOldFen] = useState("");
@@ -809,7 +812,7 @@ function App() {
       joinScreen: "versusC",
       activeScreen: "versusC",
       onUpdate: (room: any) => {
-        // classic-specific updates go here
+        if (room.current_fen !== null) setVCBigPosition(room.current_fen);
       },
     },
   } as const;
@@ -1691,6 +1694,10 @@ function App() {
 
   const [HPArrows, setHPArrows] = useState<Arrow[]>([]);
   const [HPSquares, setHPSquares] = useState<Record<string, React.CSSProperties>>({});
+
+  //VC is versus classic
+  const [VCArrows, setVCArrows] = useState<Arrow[]>([]);
+  const [VCSquares, setVCSquares] = useState<Record<string, React.CSSProperties>>({});
 
 
 
@@ -4873,49 +4880,49 @@ function App() {
   }
 
   function onPieceDrop({
-      sourceSquare,
-      targetSquare
-    }: PieceDropHandlerArgs) {
-      const chessGame = chessGameRef.current;
-      if (!chessGame) return false;
-      // type narrow targetSquare potentially being null (e.g. if dropped off board)
-      if (!targetSquare) {
-        return false;
-      }
-
-      // try to make the move according to chess.js logic
-      try {
-        chessGame.move({
-          from: sourceSquare,
-          to: targetSquare,
-          promotion: 'q' // always promote to a queen for example simplicity
-        });
-
-        // update the position state upon successful move to trigger a re-render of the chessboard
-        setisAnalysisMove("real");
-        setChessPosition(chessGame.fen());
-
-        setSmallSquares(prev => {
-          const newSquareStyles = {
-            ...prev
-          };
-          newSquareStyles[sourceSquare] = {
-            backgroundColor: 'rgba(255,0,0,0.2)'
-          };
-          newSquareStyles[targetSquare] = {
-            backgroundColor: 'rgba(255,0,0,0.2)'
-          };
-
-          return newSquareStyles;
-        });
-
-        // return true as the move was successful
-        return true;
-      } catch {
-        // return false as the move was not successful
-        return false;
-      }
+    sourceSquare,
+    targetSquare
+  }: PieceDropHandlerArgs) {
+    const chessGame = chessGameRef.current;
+    if (!chessGame) return false;
+    // type narrow targetSquare potentially being null (e.g. if dropped off board)
+    if (!targetSquare) {
+      return false;
     }
+
+    // try to make the move according to chess.js logic
+    try {
+      chessGame.move({
+        from: sourceSquare,
+        to: targetSquare,
+        promotion: 'q' // always promote to a queen for example simplicity
+      });
+
+      // update the position state upon successful move to trigger a re-render of the chessboard
+      setisAnalysisMove("real");
+      setChessPosition(chessGame.fen());
+
+      setSmallSquares(prev => {
+        const newSquareStyles = {
+          ...prev
+        };
+        newSquareStyles[sourceSquare] = {
+          backgroundColor: 'rgba(255,0,0,0.2)'
+        };
+        newSquareStyles[targetSquare] = {
+          backgroundColor: 'rgba(255,0,0,0.2)'
+        };
+
+        return newSquareStyles;
+      });
+
+      // return true as the move was successful
+      return true;
+    } catch {
+      // return false as the move was not successful
+      return false;
+    }
+  }
 
   async function HPOnSquareClick({
     square,
@@ -4968,7 +4975,11 @@ function App() {
     }
 
     setMoveFrom('');
-    setHPSquares({});
+    if (screen == "versusHP") {
+      setHPSquares({});
+    } else {
+      setVCSquares({});
+    }
     myMoveRef.current = moveFrom + square;
     myMoveSubmittedRef.current = true;
     /*console.log("GETTING EVAL" + chessGame.fen());
@@ -5160,6 +5171,26 @@ function App() {
     position: HPPosition,
     squareStyles: HPSquares,
     id: 'board4',
+    darkSquareStyle: isPinkMode? { backgroundColor: '#ff66b3'} : { backgroundColor: '#b58863'},
+  };
+
+  const versusCBoardOptions = {
+    arrows: VCArrows,
+    onPieceDrop: onPieceDrop,
+    onSquareClick: HPOnSquareClick,
+    position: VCPosition,
+    squareStyles: VCSquares,
+    id: 'board5',
+    darkSquareStyle: isPinkMode? { backgroundColor: '#ff66b3'} : { backgroundColor: '#b58863'},
+  };
+
+  const versusCBigBoardOptions = {
+    arrows: VCArrows,
+    onPieceDrop: onPieceDrop,
+    onSquareClick: HPOnSquareClick,
+    position: VCBigPosition,
+    squareStyles: VCSquares,
+    //id: 'board2',
     darkSquareStyle: isPinkMode? { backgroundColor: '#ff66b3'} : { backgroundColor: '#b58863'},
   };
 
@@ -5688,9 +5719,7 @@ function App() {
                   </motion.span>
                 </div>
               
-              </div>
-
-              
+              </div> 
 
               <div className="board-layer">    
                 <div className="hpboard">
@@ -5734,8 +5763,87 @@ function App() {
   if (screen === "versusC") {
     return (
       <div>
+        <div style={{ padding: "2rem", color: "#e6edf3" }}>
+          <h3>VersusClassic</h3>
+          {
+            ClassicGameRoom?.status === "active" ? (
+            <div>
+              <div className="board-layer">
+                <div className="boards">
+                  <div id ="board1">
+                  <Chessboard
+                    options={versusCBoardOptions}
+                  />
+                  </div>
+                  <div id ="board2">
+                  <Chessboard
+                    options={versusCBigBoardOptions} // fix
+                  />
+                  </div>
+                </div>
+              </div>
+              <div style={{ display: "flex", justifyContent: "space-between", padding: "1rem" }}>
+                <div>
+                  <p>Your time: {myClock}s</p>
+                </div>
+                <div>
+                  <p>Opponent time: {opponentClock}s</p>
+                </div>
+              </div>
+              <div className={`versusc-evals-graph ${DisplayEval !== "" ? "show" : "hide"}`} style={{ display: "flex", justifyContent: "space-between", padding: "1rem" }}>{DisplayEval}</div>
+            </div> // fix versusc evals graph
+          ) : ClassicGameRoom?.status === "finished" ? (
+            <div>
+              <h3>Game Over!</h3>
+              <p>{
+                ((isHost && ClassicGameRoom.winner === "host") || (!isHost && ClassicGameRoom.winner === "guest"))
+                  ? "You win!" : ClassicGameRoom.guest_username + " wins"
+              }</p>
+              <button onClick={() => { setClassicGameRoom(null); setScreen("title"); }}>
+                Back to Menu
+              </button>
+            </div>
+          ) : (
+            <div>Game Error</div>
+          )}
+        </div>
+      </div>
+    );
+  }
+
+  if (screen === "versusCMenu") {
+    return (
+      <div>
         <button onClick={() => setScreen("title")}>← Back</button>
+        <button onClick={() => findOrCreateRoom("classic")}>Quick Match</button>
         {/* mode 2 UI */}
+        <div style={{ padding: "2rem", color: "#e6edf3" }}>
+          <h3>VersusClassic</h3>
+
+          {!ClassicGameRoom ? (
+            <div style={{ display: "flex", flexDirection: "column", gap: 16, maxWidth: 300 }}>
+              <button onClick={() => createRoom("classic")}>Create Room</button>
+              <div>
+                <input
+                  placeholder="Enter invite code"
+                  value={joinCode}
+                  onChange={e => setJoinCode(e.target.value)}
+                  style={{ marginRight: 8 }}
+                />
+                <button onClick={() => joinRoom(joinCode, "classic")}>Join Room</button>
+              </div>
+              {multiplayerError && <p style={{ color: "red" }}>{multiplayerError}</p>}
+            </div>
+          ) : (
+            <div>
+              <p>Waiting for opponent...</p>
+              <p>Invite code: <strong style={{ fontSize: 24 }}>{ClassicGameRoom.code}</strong></p>
+              <button onClick={() => navigator.clipboard.writeText(ClassicGameRoom.code)}>
+                Copy Code
+              </button>
+            </div>
+          )}
+        </div>
       </div>
     );
   }
@@ -5806,7 +5914,7 @@ function App() {
     );
   }
 
-  return (
+  return ( // classic
     <>
       <button onClick={() => setScreen("title")}>← Menu</button>
       <div className="statusText">{gameStatus}</div>
