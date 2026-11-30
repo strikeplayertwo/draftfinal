@@ -1,6 +1,6 @@
 import { useEffect, useState, useRef } from 'react';
 import { flushSync } from 'react-dom';
-import { extractFENsFromGames, midArrows } from '../tools/generate-fens';
+import { extractFENsFromGames/*, midArrows*/ } from '../tools/generate-fens';
 import { Chessboard, PieceDropHandlerArgs, SquareHandlerArgs } from "react-chessboard";
 import { Chess, Square } from 'chess.js';
 //import moveAudio from './assets/sounds/move.mp3';
@@ -10,12 +10,9 @@ import { workerA, workerB, workerC, workerD } from "./engine/stockfishWorker";
 import pgnData from "./assets/twic1326.pgn?raw"; 
 //import eliteData from "./assets/lichess_elite_2025-11.pgn?raw";
 import { createClient, User } from "@supabase/supabase-js";
-//import { C } from 'vitest/dist/chunks/reporters.d.BFLkQcL6.js';
-//import { asyncWrapProviders } from 'async_hooks';
 import { motion } from 'motion/react';
 
 const supabase = createClient(import.meta.env.VITE_SUPABASE_URL, import.meta.env.VITE_SUPABASE_PUBLISHABLE_KEY);
-//aaaaa
 type Arrow = {
   startSquare: Square;
   endSquare: Square;
@@ -78,14 +75,16 @@ type ClassicGameRoom = {
   guest_id: string | null;
   host_username: string | null;
   guest_username: string | null;
-  turn: string;
-  status: string;
+  turn: string; // kind of like round status, host or guest
+  status: string; // active or finished
   current_fen: string;
-  current_eval: number;
+  prev_fen: string;
+  prev_move: string;
+  current_eval: number; // positive host winning negative guest winning
   sudden_death_phase: number; //0 = no 1 = first 2 = second
-  //sudden_death_leader: string;
+  //sudden_death_leader: string; instead of this just use current eval
   strikes: number;
-  winner: string;
+  //winner: string; instead of this just have turn be whost or wguest
 };
 
 type HPGameRoom = {
@@ -186,15 +185,13 @@ function EvalGraph({ evals, bPosHistory, bColors, onJumpToMove }: EvalGraphProps
 }
 
 const DEFAULT_OPENING_LINES: { opening: string; line_key: string; moves: string }[] = [
-  // Caro-Kann
   { opening: "Caro-Kann", line_key: "base_line", moves: "1. e4 c6" },
   { opening: "Caro-Kann", line_key: "main_line", moves: "1. e4 c6 2. d4 d5" },
-  // English
+
   { opening: "English", line_key: "base_line", moves: "1. c4" },
-  //{ opening: "English", line_key: "main_line", moves: "1. c4" },
   { opening: "English", line_key: "agincourt", moves: "1. c4 e6 2. Nf3 d5 3. g3" },
   { opening: "English", line_key: "neo_catalan", moves: "1. c4 e6 2. Nf3 d5 3. g3 Nf6 4. Bg2 Be7 5. O-O" },
-  // French
+
   { opening: "French", line_key: "base_line", moves: "1. e4 e6" },
   { opening: "French", line_key: "main_line", moves: "1. e4 e6 2. d4 d5" },
   { opening: "French", line_key: "chigorin", moves: "1. e4 e6 2. Qe2" },  
@@ -202,10 +199,8 @@ const DEFAULT_OPENING_LINES: { opening: string; line_key: string; moves: string 
   { opening: "French", line_key: "alapin_gambit", moves: "1. e4 e6 2. d4 d5 3. Be3" },
   { opening: "French", line_key: "paulsen", moves: "1. e4 e6 2. d4 d5 3. Nc3" },
   { opening: "French", line_key: "tarrasch", moves: "1. e4 e6 2. d4 d5 3. Nd2" },
-  //{ opening: "French", line_key: "main_line", moves: "1. e4 e6 2. d4 d5" },
-  // Sicilian
+
   { opening: "Sicilian", line_key: "base_line", moves: "1. e4 c5" },
-  //{ opening: "Sicilian", line_key: "main_line", moves: "1. e4 c5" },
   { opening: "Sicilian", line_key: "Dragon", moves: "1. e4 c5 2. Nf3 d6 3. d4 cxd4 4. Nxd4 Nf6 5. Nc3 g6" },
   { opening: "Sicilian", line_key: "sveshnikov", moves: "1. e4 c5 2. Nf3 Nc6 3. d4 cxd4 4. Nxd4 Nf6 5. Nc3 e5" },
   { opening: "Sicilian", line_key: "scheveningen", moves: "1. e4 c5 2. Nf3 d6 3. d4 cxd4 4. Nxd4 Nf6 5. Nc3 e6" },
@@ -239,9 +234,8 @@ const DEFAULT_OPENING_LINES: { opening: string; line_key: string; moves: string 
   { opening: "Sicilian", line_key: "taimanov", moves: "1. e4 c5 2. Nf3 e6 3. d4 cxd4 4. Nxd4 Nc6" },
   { opening: "Sicilian", line_key: "taimanov_szen", moves: "1. e4 c5 2. Nf3 e6 3. d4 cxd4 4. Nxd4 Nc6 5. Nb5 d6 6. c4" },
   { opening: "Sicilian", line_key: "paulsen_basman", moves: "1. e4 c5 2. Nf3 e6 3. d4 cxd4 4. Nxd4 Bc5" },
-  // Ruy Lopez
+
   { opening: "Ruy Lopez", line_key: "base_line", moves: "1. e4 e5 2. Nf3 Nc6 3. Bb5" },
-  //{ opening: "Ruy Lopez", line_key: "main_line", moves: "1. e4 e5 2. Nf3 Nc6 3. Bb5" },
   { opening: "Ruy Lopez", line_key: "closed", moves: "1. e4 e5 2. Nf3 Nc6 3. Bb5 a6 4. Ba4 Nf6 5. O-O Be7" },
   { opening: "Ruy Lopez", line_key: "exchange", moves: "1. e4 e5 2. Nf3 Nc6 3. Bb5 a6 4. Bxc6" },
   { opening: "Ruy Lopez", line_key: "open", moves: "1. e4 e5 2. Nf3 Nc6 3. Bb5 a6 4. Ba4 Nf6 5. O-O Nxe4" },
@@ -250,7 +244,7 @@ const DEFAULT_OPENING_LINES: { opening: string; line_key: string; moves: string 
   { opening: "Ruy Lopez", line_key: "classical_defense", moves: "1. e4 e5 2. Nf3 Nc6 3. Bb5 Bc5"},
   { opening: "Ruy Lopez", line_key: "schliemann_defense", moves: "1. e4 e5 2. Nf3 Nc6 3. Bb5" },
   { opening: "Ruy Lopez", line_key: "cozio_defense", moves: "1. e4 e5 2. Nf3 Nc6 3. Bb5 Nge7" },
-  // Scotch
+
   { opening: "Scotch", line_key: "base_line", moves: "1. e4 e5 2. Nf3 Nc6 3. d4" }, 
   { opening: "Scotch", line_key: "main_line", moves: "1. e4 e5 2. Nf3 Nc6 3. d4 exd4 4. Nxd4" },   
   { opening: "Scotch", line_key: "steinitz", moves: "1. e4 e5 2. Nf3 Nc6 3. d4 exd4 4. Nxd4 Qh4" },   
@@ -258,21 +252,13 @@ const DEFAULT_OPENING_LINES: { opening: string; line_key: string; moves: string 
   { opening: "Scotch", line_key: "classical", moves: "1. e4 e5 2. Nf3 Nc6 3. d4 exd4 4. Nxd4 Bc5" },   
   { opening: "Scotch", line_key: "schmidt", moves: "1. e4 e5 2. Nf3 Nc6 3. d4 exd4 4. Nxd4 Nf6" },  
   { opening: "Scotch", line_key: "schmidt_main_line", moves: "1. e4 e5 2. Nf3 Nc6 3. d4 exd4 4. Nxd4 Nf6 5. Nxc6 bxc6" },   
-  // King's Indian
+
   { opening: "King's Indian Defense", line_key: "base_line", moves: "1. d4 Nf6 2. c4 g6" },
-  //{ opening: "King's Indian", line_key: "main_line", moves: "1. d4 Nf6 2. c4 g6" },
-  // Queen's Pawn Game
   { opening: "Queen's Pawn Game", line_key: "base_line", moves: "1. d4 d5" },
-  //{ opening: "Queen's Pawn Game", line_key: "main_line", moves: "1. d4 d5" },
-  // Queen's Bishop Game
   { opening: "London System", line_key: "base_line", moves: "1. d4 d5 2. Nf3 Nf6 3. Bf4 c5 4. e3" },
-  //{ opening: "Queen's Bishop Game", line_key: "main_line", moves: "1. d4 d5 2. Nf3 Nf6 3. Bf4 c5 4. e3" },
-  // Queen's Indian
   { opening: "Queen's Indian Defense", line_key: "base_line", moves: "1. d4 Nf6 2. c4 e6 3. Nf3 b6" },
-  //{ opening: "Queen's Indian", line_key: "main_line", moves: "1. d4 Nf6 2. c4 e6 3. Nf3 b6" },
-  // Queen's Gambit Declined
+
   { opening: "Queen's Gambit Declined", line_key: "base_line", moves: "1. d4 d5 2. c4 e6" },
-  //{ opening: "Queen's Gambit Declined", line_key: "main_line", moves: "1. d4 d5 2. c4 e6" },
   { opening: "Queen's Gambit Declined", line_key: "charousek", moves: "1. d4 d5 2. c4 e6 3. Nc3 Be7" },
   { opening: "Queen's Gambit Declined", line_key: "three_knights", moves: "1. d4 d5 2. c4 e6 3. Nc3 Nf6 4. Nf3" },
   { opening: "Queen's Gambit Declined", line_key: "ragozin_defense", moves: "1. d4 d5 2. c4 e6 3. Nc3 Nf6 4. Nf3 Bb4" },
@@ -281,26 +267,23 @@ const DEFAULT_OPENING_LINES: { opening: string; line_key: string; moves: string 
   { opening: "Queen's Gambit Declined", line_key: "semi_tarrasch", moves: "1. d4 d5 2. c4 e6 3. Nc3 Nf6 4. Bg5 c5" },
   { opening: "Queen's Gambit Declined", line_key: "semi_slav", moves: "1. d4 d5 2. c4 e6 3. Nf3 Nf6 4. e3 c6 5. Nbd2" },
   { opening: "Queen's Gambit Declined", line_key: "harrwitz_attack", moves: "1. d4 d5 2. c4 e6 3. Nc3 Nf6 4. Bf4" },
-  // Grünfeld
+
   { opening: "Gruenfeld", line_key: "base_line", moves: "1. d4 Nf6 2. c4 g6 3. Nc3 d5" },
   { opening: "Gruenfeld", line_key: "exchange", moves: "1. d4 Nf6 2. c4 g6 3. Nc3 d5 4. cxd5 Nxd5 5. e4 Nxc3 6. bxc3 Bg7" },
   { opening: "Gruenfeld", line_key: "russian", moves: "1. d4 Nf6 2. c4 g6 3. Nc3 d5 4. Nf3 Bg7 5. Qb3" },
   { opening: "Gruenfeld", line_key: "petrosian", moves: "1. d4 Nf6 2. c4 g6 3. Nc3 d5 4. Nf3 Bg7 5. Bg5" },
   { opening: "Gruenfeld", line_key: "5_cxd5", moves: "1. d4 Nf6 2. c4 g6 3. Nc3 d5 4. Nf3 Bg7 5. cxd5" },
-  //{ opening: "Grünfeld", line_key: "main_line", moves: "1. d4 Nf6 2. c4 g6 3. Nc3 d5" },
-  // Réti
+
   { opening: "Reti", line_key: "base_line", moves: "1. Nf3" },
-  //{ opening: "Réti", line_key: "main_line", moves: "1. Nf3" },
-  // Petrov's
+  
   { opening: "Petrov's", line_key: "base_line", moves: "1. e4 e5 2. Nf3 Nf6" },
-  //{ opening: "Petrov's", line_key: "main_line", moves: "1. e4 e5 2. Nf3 Nf6" },
   { opening: "Petrov's", line_key: "modern", moves: "1. e4 e5 2. Nf3 Nf6 3. d4 exd4 4. e5 Ne4" },
   { opening: "Petrov's", line_key: "paulsen_attack", moves: "1. e4 e5 2. Nf3 Nf6 3. Nxe5 d6 4. Nc4" },
   { opening: "Petrov's", line_key: "classical_karklins_martinovsky", moves: "1. e4 e5 2. Nf3 Nf6 3. Nxe5 d6 4. Nd3" },
   { opening: "Petrov's", line_key: "kaufmann_attack", moves: "1. e4 e5 2. Nf3 Nf6 3. Nxe5 d6 4. Nf3 Nxe4 5. c4" },
   { opening: "Petrov's", line_key: "mason_showalter", moves: "1. e4 e5 2. Nf3 Nf6 3. Nxe5 d6 4. Nf3 Nxe4 5. d4 d5 6. Bd3 Nc6" },
   { opening: "Petrov's", line_key: "marshall", moves: "1. e4 e5 2. Nf3 Nf6 3. Nxe5 d6 4. Nf3 Nxe4 5. d4 d5 6. Bd3 Bd6" },
-  // Benoni
+  
   { opening: "Benoni", line_key: "base_line", moves: "1. d4 Nf6 2. c4 c5" },
   { opening: "Benoni", line_key: "main_line", moves: "1. d4 Nf6 2. c4 c5 3. d5" },
   { opening: "Benoni", line_key: "3_g6", moves: "1. d4 Nf6 2. c4 c5 3. d5 g6 4. Nc3" },
@@ -310,11 +293,11 @@ const DEFAULT_OPENING_LINES: { opening: string; line_key: string; moves: string 
   { opening: "Benoni", line_key: "kings_pawn", moves: "1. d4 Nf6 2. c4 c5 3. d5 e6 4. Nc3 exd5 5. cxd5 d6 6. e4" },
   { opening: "Benoni", line_key: "pawn_storm", moves: "1. d4 Nf6 2. c4 c5 3. d5 e6 4. Nc3 exd5 5. cxd5 d6 6. e4 g6 7. f4 Bg7" },
   { opening: "Benoni", line_key: "classical", moves: "1. d4 Nf6 2. c4 c5 3. d5 e6 4. Nc3 exd5 5. cxd5 d6 6. e4 g6 7. Nf3" },
-  // Catalan
+  
   { opening: "Catalan", line_key: "base_line", moves: "1. d4 Nf6 2. c4 e6 3. g3" },
   { opening: "Catalan", line_key: "main_line", moves: "1. d4 Nf6 2. c4 e6 3. g3 d5 4. cxd5 exd5 5. Nf3" },
   { opening: "Catalan", line_key: "closed_main_line", moves: "1. d4 Nf6 2. c4 e6 3. g3 d5 4. Bg2 Be7 5. Nf3 O-O 6. O-O dxc4" },
-  // Italian
+  
   { opening: "Italian", line_key: "base_line", moves: "1. e4 e5 2. Nf3 Nc6 3. Bc4" },
   { opening: "Italian", line_key: "giuoco_piano", moves: "1. e4 e5 2. Nf3 Nc6 3. Bc4 Bc5" },
   { opening: "Italian", line_key: "giuoco_pianissimo", moves: "1. e4 e5 2. Nf3 Nc6 3. Bc4 Bc5 4. d3" },
@@ -331,9 +314,6 @@ const DEFAULT_OPENING_LINES: { opening: string; line_key: string; moves: string 
   { opening: "Italian", line_key: "classical_greco_gambit", moves: "1. e4 e5 2. Nf3 Nc6 3. Bc4 Bc5 4. c3 Nf6 5. d4 exd4 6. cxd4 Bb4+ 7. Bd2 Nxe4 8. Bxb4" },
   { opening: "Italian", line_key: "birds_attack", moves: "1. e4 e5 2. Nf3 Nc6 3. Bc4 Bc5 4. c3 Nf6 5. b4 Bb6 6. d3 d6" },
   { opening: "Italian", line_key: "ponziani_steinitz_gambit", moves: "1. e4 e5 2. Nf3 Nc6 3. Bc4 Nf6 4. Ng5 Nxe4 5. Bxf7+ Ke7 6. d4" },
-  
-
-  //{ opening: "Italian", line_key: "main_line", moves: "1. e4 e5 2. Nf3 Nc6 3. Bc4" },
 ];
 
 function App() {
@@ -378,6 +358,7 @@ function App() {
   const [HPPosition, setHPPosition] = useState("rnbkqbnr/pppppppp/8/8/8/8/PPPPPPPP/RNBKQBNR w - - 0 1");
   const [VCPosition, setVCPosition] = useState("rnbkqbnr/pppppppp/8/8/8/8/PPPPPPPP/RNBKQBNR w - - 0 1");
   const [VCBigPosition, setVCBigPosition] = useState("rnbkqbnr/pppppppp/8/8/8/8/PPPPPPPP/RNBKQBNR w - - 0 1");
+  const [VCTurn, setVCTurn] = useState<"me" | "opp">("me");
   const [moveFrom, setMoveFrom] = useState('');
   const [oldMove, setOldMove] = useState('');
   const [oldFen, setOldFen] = useState("");
@@ -430,7 +411,6 @@ function App() {
   //newer stuff
   const [nonePV, setNonePV] = useState<string>("");
   const [stockEval, setStockEval] = useState<number>();
-  //const [playersMove, setPlayersMove] = useState<string>("");
   const [showVersusSelect, setShowVersusSelect] = useState(false);
 
   //beginner mode
@@ -478,10 +458,7 @@ function App() {
     multiPVRef.current = multiPV;
   }, [multiPV]);
 
-  let isPinkMode = true;
-   /*[!cSquare]:{
-          backgroundColor: 'rgba(255, 0, 204, 0.75)'
-        }*/
+  let isPinkMode = true; // fix
 
   type OpeningLine = {
     line_key: string;
@@ -522,27 +499,6 @@ function App() {
         console.error("Failed to insert missing lines:", insertError);
       }
     }
-
-    /*if(!data || data.length === 0){
-      // New user — insert all defaults
-      const { error: insertError } = await supabase
-        .from("opening_lines")
-        .insert(DEFAULT_OPENING_LINES.map(l => ({ ...l, user_id: user!.id })));
-
-      if(insertError){
-        console.error("Failed to initialize opening lines:", insertError);
-        return;
-      }
-
-      // Set local state from defaults
-      const grouped: Record<string, OpeningLine[]> = {};
-      for(const l of DEFAULT_OPENING_LINES){
-        if(!grouped[l.opening]) grouped[l.opening] = [];
-        grouped[l.opening].push({ line_key: l.line_key, moves: l.moves });
-      }
-      setOpeningLines(grouped);
-      return;
-    }*/
 
     const allLines = [
       ...(data ?? []),
@@ -648,7 +604,7 @@ function App() {
     fetchDailyGameHistory();
     fetchProgress();
     
-    async function processMidArrows(debug: number){
+    /*async function processMidArrows(debug: number){
       //console.log("starting midArrows processing" + debug);
       for(const opening of openings){
         const opLines: Record<string, string[]> = {};
@@ -660,9 +616,9 @@ function App() {
           .filter("line_key", "not.ilike", "%challenge%")
           .eq("opening", opening);
         for(const line of lines.data || []){
-          //console.log("Processing line: " + line.line_key + " with moves: " + line.moves);
-          const moves = line.moves.replace(/\d+\.\s*/g, "").trim().split(/\s+/).filter(Boolean);
-          if(moves.length > 0){
+          //console.log("Processing line: " + line.line_key + " with moves: " + line.moves);*/
+          //const moves = line.moves.replace(/\d+\.\s*/g, "").trim().split(/\s+/).filter(Boolean);
+          /*if(moves.length > 0){
             const lineMoves = await midArrows(opMoves, moves, opening);
             opLines[line.line_key] = lineMoves;
           }
@@ -685,9 +641,9 @@ function App() {
           .filter("line_key", "not.ilike", "%challenge%")
           .eq("opening", opening);
         for(const line of lines.data || []){
-          //console.log("Processing line: " + line.line_key + " with moves: " + line.moves);
-          const moves = line.moves.replace(/\d+\.\s*/g, "").trim().split(/\s+/).filter(Boolean);
-          if(moves.length > 0){
+          //console.log("Processing line: " + line.line_key + " with moves: " + line.moves);*/
+          //const moves = line.moves.replace(/\d+\.\s*/g, "").trim().split(/\s+/).filter(Boolean);
+          /*if(moves.length > 0){
             const lineMoves = await midArrows(opMoves, moves, opening);
             const lineString = opString + line.line_key;
             opLines[lineString] = lineMoves;
@@ -695,8 +651,7 @@ function App() {
         }
       }
       console.log(JSON.stringify(opLines));
-    }
-
+    }*/
 
     setStarted(started + 1);
     if(started > 0){
@@ -707,11 +662,6 @@ function App() {
     }else{
       console.log("no" + started);
     }
-
-    //const NajdorfMoves = "1. e4 c5 2. Nf3 d6 3. d4 cxd4 4. Nxd4 Nf6 5. Nc3 a6 6. Be3 e5 7. Nb3 Be6 8. f3 h5 9. Qd2";
-    //const TrimmedNajdorf = NajdorfMoves.replace(/\d+\.\s*/g, "").trim().split(/\s+/).filter(Boolean);
-    //console.log("TrimmedNajdorf: " + TrimmedNajdorf);
-    //midArrows(eliteData, TrimmedNajdorf , "Sicilian"); 
   }, [user]);
 
   useEffect(() => {
@@ -735,7 +685,6 @@ function App() {
     return () => subscription.unsubscribe();
   }, []);
 
-
   async function signInWithEmail(email: string, password: string) {
     const { data, error } = await supabase.auth.signInWithPassword({ 
       email, 
@@ -746,7 +695,6 @@ function App() {
       console.error("Sign in error:", error.message);
       return;
     }
-
     // Successfully signed in
     console.log("Logged in user:", data.user);
     
@@ -758,7 +706,6 @@ function App() {
       console.log("no username");
     }
   }
-
 
   async function signUpWithEmail(email: string, password: string, displayName: string) {
     if (!displayName || displayName.trim() === "") {
@@ -782,7 +729,6 @@ function App() {
       console.log("User created:", data.user);
     }
   }
-
 
   async function signOut() {
     await supabase.auth.signOut();
@@ -916,9 +862,8 @@ function App() {
   }
 
   const gameRoomRef = useRef<HPGameRoom | null>(null);
+  const VCGameRoomRef = useRef<ClassicGameRoom | null>(null);
   const myMoveSubmittedRef = useRef(false);
-  //const hostSubmittedRef = useRef(false);
-  //const guestSubmittedRef = useRef(false);
   const myMoveRef = useRef<string>("");
   const opponentMoveRef = useRef<string>("");
   const myEvalSubmittedRef = useRef(false);
@@ -929,6 +874,10 @@ function App() {
   useEffect(() => {
     gameRoomRef.current = HPGameRoom;
   }, [HPGameRoom]);
+
+  useEffect(() => {
+    VCGameRoomRef.current = ClassicGameRoom;
+  }, [ClassicGameRoom]);
 
   function waitUntil(condition: () => boolean, interval = 50): Promise<void> {
     return new Promise(resolve => {
@@ -971,6 +920,383 @@ function App() {
         await supabase
           .from("hp_game_rooms")
           .update({ current_fen: fen, round_status: "playing", host_move: "", guest_move: "" })
+          .eq("id", gameRoomRef.current!.id)
+      }
+      console.log("done");
+
+      // Wait for fen to be synced
+      await waitUntil(() => !!gameRoomRef.current?.current_fen && gameRoomRef.current?.round_status === "playing");
+      setDisplayEval("");
+      const fen = gameRoomRef.current!.current_fen;
+      setResultPhase(0);
+
+      const newGame = new Chess(fen);
+      if (fen.includes('w')) {
+        const square = newGame.findPiece({ type: 'k', color: 'w' });
+        setHPSquares({
+          [square[0]]: {
+            backgroundColor: 'rgba(255,0,0,0.2)'
+          }
+        });
+      }else{
+        const square =newGame.findPiece({ type: 'k', color: 'b' });
+        setHPSquares({
+          [square[0]]: {
+            backgroundColor: 'rgba(255,0,0,0.2)'
+          }
+        });
+      }
+      setHPArrows([]);
+      chessGameRef.current = newGame;
+      setHPPosition(newGame.fen());
+      setOldFen(newGame.fen());
+
+      // Wait 5 seconds before starting clock
+      await new Promise(resolve => setTimeout(resolve, 5000));
+      startMyClock();
+
+      // Wait until this player has made their move
+      await waitUntil(() => myMoveSubmittedRef.current);
+      stopMyClock();
+      setHPSquares(prev => {
+        const newSquareStyles = {
+          ...prev
+        };
+        newSquareStyles[myMoveRef.current.substring(0, 2)] = {
+          backgroundColor: 'rgba(255,0,0,0.2)'
+        };
+        newSquareStyles[myMoveRef.current.substring(2, 4)] = {
+          backgroundColor: 'rgba(255,0,0,0.2)'
+        };
+        return newSquareStyles;
+      });
+
+      setHPArrows(prev => 
+        [...prev, {startSquare: myMoveRef.current.substring(0, 2) as Square,
+          endSquare: myMoveRef.current.substring(2, 4) as Square,
+          color: 'rgba(255,0,0,0.2)',
+        }]
+      )
+
+      // Sync my move to Supabase
+      const myMoveField = isHost ? "host_move" : "guest_move";
+      await supabase
+        .from("hp_game_rooms")
+        .update({ [myMoveField]: myMoveRef.current })
+        .eq("id", currentRoom.id);
+
+      // Wait for opponent's move to appear in Supabase
+      await waitUntil(() => {
+        const r = gameRoomRef.current;
+        if (!r) return false;
+        const opponentMove = isHost ? r.guest_move : r.host_move;
+        console.log(opponentMove);
+        return !!opponentMove && opponentMove !== "";
+      });
+
+      let myEval = 10000;
+      let oppEval = 10000;
+      if(isHost){
+        const chessGame = chessGameRef.current;
+        chessGame.load(gameRoomRef.current!.current_fen);
+        console.log("chessfen" + chessGame.fen() + " hostmove" + gameRoomRef.current!.host_move + " backupmove " + myMoveRef.current);
+        const usedMove = gameRoomRef.current!.host_move !== "" ? gameRoomRef.current!.host_move : myMoveRef.current;
+        console.log(usedMove);
+        try{
+          chessGame.move({
+            from: usedMove.substring(0,2), 
+            to: usedMove.substring(2,4), 
+            promotion: 'q'
+          })
+        }catch (e){
+          console.error(e);
+        }
+        console.log("GETTING EVAL" + chessGame.fen());
+        try {
+          myEval = -1 * await workerD.getEval(chessGame.fen(), 20);
+        } catch (e) {
+          console.error(e);
+        }
+        console.log("SUBMITTING EVAL" + myEval);
+        if(gameRoomRef.current!.guest_move == gameRoomRef.current!.host_move){
+          oppEval = myEval;
+        }else{
+          console.log("MOVES DIFFERENT");
+          chessGame.load(gameRoomRef.current!.current_fen);
+          console.log("chessfen" + chessGame.fen());
+          try{
+            chessGame.move({
+              from: gameRoomRef.current!.guest_move.substring(0,2), 
+              to: gameRoomRef.current!.guest_move.substring(2,4), 
+              promotion: 'q'
+            })
+          }catch (e){
+            console.log(e);
+          }
+          console.log("GETTING EVAL" + chessGame.fen());
+          try {
+            oppEval = -1 * await workerC.getEval(chessGame.fen(), 20);
+          } catch (e) {
+            console.log(e);
+          }
+        }
+        console.log("SUBMITTING EVAL" + oppEval);
+        console.log("my eval:", myEval, "opponent eval:", oppEval);
+        setMyWin(Math.round(1000 * getWinProbability(myEval)) / 10);
+        setOppWin(Math.round(1000 * getWinProbability(oppEval)) / 10);
+        let dmg = myEval - oppEval;
+        console.log("OLD DMG: " + dmg);
+        if (dmg != 0) dmg = Math.round(10 * calculateWinProbDiff(Math.min(myEval, oppEval), Math.max(myEval, oppEval)));
+        console.log("NEW DMG: " + dmg);
+        const winner = (dmg > 0 && myEval - oppEval > 0) ? "me" : (dmg > 0 && myEval - oppEval < 0) ? "opp" : "none";
+        console.log("dmg before mult: " + dmg + " winner: " + winner);
+        const dmgBeforeMult = Math.round(dmg);
+        if (winner === "me"){
+          dmg = Math.round(dmg * gameRoomRef.current!.host_mult);
+        } else if (winner === "opp"){
+          dmg = Math.round(dmg * gameRoomRef.current!.guest_mult);
+        }
+        console.log("dmg after mult: " + dmg);
+        const hostDamage = isHost ? (winner === "me" ? 0 : dmg) : (winner === "me" ? dmg : 0);
+        const guestDamage = isHost ? (winner === "me" ? dmg : 0) : (winner === "me" ? 0 : dmg);
+        await waitUntil(() => {
+          return multiPVRef.current !== "";
+        });
+        setMultiPV("");
+        const newHostHealth = Math.max(0, (gameRoomRef.current?.host_health ?? 1000) - Math.round(Math.abs(hostDamage)));
+        const newGuestHealth = Math.max(0, (gameRoomRef.current?.guest_health ?? 1000) - Math.round(Math.abs(guestDamage)));
+        if (winner === "me"){
+          await supabase
+            .from("hp_game_rooms")
+            .update({ 
+              host_mult: gameRoomRef.current!.host_mult + 0.5, 
+              display_dmg: dmgBeforeMult, 
+              display_dmg_after: dmg, 
+              dmg_taker: "guest", 
+              host_eval: myEval, 
+              guest_eval: oppEval,
+              host_health: newHostHealth,
+              guest_health: newGuestHealth,
+              round_status: "results",
+              multi_pv: multiPVRef.current
+             })
+            .eq("id", currentRoom.id);
+        }else if (winner === "opp"){
+          await supabase
+            .from("hp_game_rooms")
+            .update({ 
+              guest_mult: gameRoomRef.current!.guest_mult + 0.5,
+              display_dmg: dmgBeforeMult, 
+              display_dmg_after: dmg, 
+              dmg_taker: "host",
+              host_eval: myEval, 
+              guest_eval: oppEval,
+              host_health: newHostHealth,
+              guest_health: newGuestHealth,
+              round_status: "results",
+              multi_pv: multiPVRef.current
+            })
+            .eq("id", currentRoom.id);
+        }else{
+          await supabase
+            .from("hp_game_rooms")
+            .update({ 
+              host_mult: gameRoomRef.current!.host_mult + 0.25,
+              guest_mult: gameRoomRef.current!.guest_mult + 0.25,
+              display_dmg: 0,
+              display_dmg_after: 0,
+              dmg_taker: "none",
+              host_eval: myEval, 
+              guest_eval: oppEval,
+              host_health: newHostHealth,
+              guest_health: newGuestHealth,
+              round_status: "results",
+              multi_pv: multiPVRef.current
+             })
+            .eq("id", currentRoom.id);
+        }
+
+      }else{
+        // guest: wait for evals to appear
+        await waitUntil(() => {
+          const r = gameRoomRef.current;
+          if (!r) return false;
+          oppEval = r.host_eval;
+          return !!oppEval && oppEval !== 10000;
+        });
+        await waitUntil(() => {
+          const r = gameRoomRef.current;
+          if (!r) return false;
+          myEval = r.guest_eval;
+          return !!myEval && myEval !== 10000;
+        });
+        console.log("my eval:", myEval, "opponent eval:", oppEval);
+        setMyWin(Math.round(1000 * getWinProbability(myEval)) / 10);
+        setOppWin(Math.round(1000 * getWinProbability(oppEval)) / 10);
+      }
+
+      // Both players wait for health update
+      console.log("trying to wait for results " + gameRoomRef.current);
+      if (isHost) { // no idea what this does, just seeing if this fixes bug
+        await waitUntil(() => gameRoomRef.current!.round_status === "results");
+      } else {
+        await waitUntil(() => gameRoomRef.current?.round_status === "results");
+      }
+      console.log("NOW RESULTS");
+
+      /*setShowEffex(winner === "me" ? `✅ +${dmg} damage!` : `❌ -${dmg} HP`);
+      stopEffex();*/
+      const oppMove = isHost ? gameRoomRef.current!.guest_move : gameRoomRef.current!.host_move
+      console.log("multipv is " + gameRoomRef.current!.multi_pv);
+      setDisplayEval(gameRoomRef.current!.multi_pv);
+      setHPSquares(prev => {
+        const newSquareStyles = {
+          ...prev
+        };
+        newSquareStyles[oppMove.substring(0, 2)] = {
+          backgroundColor: 'rgba(255,0,0,0.2)'
+        };
+        newSquareStyles[oppMove.substring(2, 4)] = {
+          backgroundColor: 'rgba(255,0,0,0.2)'
+        };
+        return newSquareStyles;
+      });
+      const bestMove = gameRoomRef.current!.multi_pv.split(" ")[1];
+      console.log("bestmove " + bestMove);
+      //console.log("my eval " + myEvalRef.current + " opp " + opponentEvalRef.current);
+      if (bestMove === myMoveRef.current || bestMove === oppMove) {
+        if (myEval > oppEval) { //my green arrow, opponent's red arrow
+          setHPArrows([
+            {startSquare: myMoveRef.current.substring(0, 2) as Square,
+            endSquare: myMoveRef.current.substring(2, 4) as Square,
+            color: 'rgb(0,255,55)',
+            },{
+              startSquare: oppMove.substring(0, 2) as Square,
+            endSquare: oppMove.substring(2, 4) as Square,
+            color: 'rgba(255,0,0,0.2)',
+            }
+          ])
+        } else if (myEval < oppEval){ //my red arrow, opponent's green arrow
+          setHPArrows(prev => 
+            [...prev, {startSquare: oppMove.substring(0, 2) as Square,
+            endSquare: oppMove.substring(2, 4) as Square,
+            color: 'rgb(0,255,55)',
+          }]
+        )
+        } else { //one or two green arrows
+          if (myMoveRef.current == oppMove) {
+            setHPArrows([
+              {startSquare: myMoveRef.current.substring(0, 2) as Square,
+              endSquare: myMoveRef.current.substring(2, 4) as Square,
+              color: 'rgb(0,255,55)',
+              }
+            ])
+          } else {
+            setHPArrows([
+              {startSquare: myMoveRef.current.substring(0, 2) as Square,
+              endSquare: myMoveRef.current.substring(2, 4) as Square,
+              color: 'rgb(0,255,55)',
+              },{
+                startSquare: oppMove.substring(0, 2) as Square,
+              endSquare: oppMove.substring(2, 4) as Square,
+              color: 'rgb(0,255,55)',
+              }
+            ])
+          }
+        }
+      } else { //green arrow, one or two red arrows
+        setHPArrows(prev => 
+          [...prev, {startSquare: bestMove.substring(0, 2) as Square,
+          endSquare: bestMove.substring(2, 4) as Square,
+          color: 'rgb(0,255,55)',
+          }]
+        )
+        if (myMoveRef.current != oppMove) {
+          setHPArrows(prev => 
+            [...prev, {startSquare: oppMove.substring(0, 2) as Square,
+            endSquare: oppMove.substring(2, 4) as Square,
+            color: 'rgba(255,0,0,0.2)',
+            }]
+          )
+        }   
+      }
+      /*if(myMoveRef.current !== bestMove) {
+        setHPArrows(prev => 
+          [...prev, {startSquare: bestMove.substring(0, 2) as Square,
+          endSquare: bestMove.substring(2, 4) as Square,
+          color: 'rgb(0,255,55)',
+          }]
+        )
+        //check whose eval is higher instead of which move equals bestmove
+      }else{ //just bestmove & mymove
+        setHPArrows([
+          {startSquare: myMoveRef.current.substring(0, 2) as Square,
+          endSquare: myMoveRef.current.substring(2, 4) as Square,
+          color: 'rgb(0,255,55)',
+          }
+        ])
+      }
+      if(myMoveRef.current !== oppMove && bestMove !== oppMove){
+        setHPArrows(prev => 
+          [...prev, {startSquare: oppMove.substring(0, 2) as Square,
+            endSquare: oppMove.substring(2, 4) as Square,
+            color: 'rgba(255,0,0,0.2)',
+          }]
+        )
+      }*/
+
+      await new Promise(resolve => setTimeout(resolve, 10000)); //wait for new round
+
+      // Check if game over
+      const latest = gameRoomRef.current;
+      if ((latest?.host_health ?? 1000) <= 0 || (latest?.guest_health ?? 1000) <= 0) {
+        if (isHost) {
+          await supabase
+            .from("hp_game_rooms")
+            .update({ status: "finished" })
+            .eq("id", currentRoom.id);
+        }
+        break;
+      }
+    }
+
+    gameLoopRef.current = false;
+  }
+
+  async function startClassicGameLoop() {
+    let daFens = [""];
+    if (isHost) {
+      daFens = await getFENsForOpening("None");
+      setFens(daFens);
+    }
+    if (gameLoopRef.current) return;
+    gameLoopRef.current = true;
+
+    while (gameLoopRef.current) {
+      if (!ClassicGameRoom) break;
+      const currentRoom = VCGameRoomRef.current ?? ClassicGameRoom;
+      if (!currentRoom) break;
+      if (currentRoom.status != "finished") {
+        console.log("breaking because winner is " + currentRoom.turn);
+        break;
+      }
+
+      // we need to track: their pos, their move (or null if opp), my position, my move/response/best move (or null if me), myeval
+      // round.status reflects turn: playinghost or playingguest, and localize it to "me" or "opp" in turn
+
+      // Reset round submission tracking
+      myMoveSubmittedRef.current = false;
+      myMoveRef.current = "";
+      opponentMoveRef.current = "";
+
+      if (isHost) {
+        console.log(fens.length + " " + daFens.length);
+        let fen = fens[Math.floor(Math.random() * fens.length)];
+        if(fens.length === 0) fen = daFens[Math.floor(Math.random() * daFens.length)];
+        const roundStatus = gameRoomRef.current!.round_status == "playinghost" || gameRoomRef.current!.round_status == null ? "playingguest" : "playinghost";
+        await supabase // guest goes first
+          .from("classic_game_rooms")
+          .update({ current_fen: fen, round_status: roundStatus, host_move: "", guest_move: "" })
           .eq("id", gameRoomRef.current!.id)
       }
       console.log("done");
@@ -1331,9 +1657,14 @@ function App() {
 
   // Start game loop and presence when room becomes active
   useEffect(() => {
-    if (roomStatus !== "active" || !HPGameRoom) return;
-    setupPresence(HPGameRoom.id);
-    startGameLoop();
+    if (roomStatus !== "active" || (!HPGameRoom && !ClassicGameRoom)) return;
+    if (ClassicGameRoom) {
+      setupPresence(ClassicGameRoom.id);
+      startClassicGameLoop();
+    } else if (HPGameRoom) {
+      setupPresence(HPGameRoom.id);
+      startGameLoop();
+    }
 
     return () => {
       stopMyClock();
@@ -1692,14 +2023,11 @@ function App() {
   const isAnalyzing = useRef(false);
   const [moveInfos, setMoveInfos] = useState<MoveInfo[]>([]);
 
-  const [HPArrows, setHPArrows] = useState<Arrow[]>([]);
+  const [HPArrows, setHPArrows] = useState<Arrow[]>([]); // HP is versus HP
   const [HPSquares, setHPSquares] = useState<Record<string, React.CSSProperties>>({});
 
-  //VC is versus classic
-  const [VCArrows, setVCArrows] = useState<Arrow[]>([]);
+  const [VCArrows, setVCArrows] = useState<Arrow[]>([]); // VC is versus classic
   const [VCSquares, setVCSquares] = useState<Record<string, React.CSSProperties>>({});
-
-
 
   useEffect(() => {
     //console.log("UPDATE");
@@ -4555,8 +4883,7 @@ function App() {
     }
   }
 
-  const openingMovesCache = useRef<Record<string, string[]>>({});
-
+  /*const openingMovesCache = useRef<Record<string, string[]>>({});
   async function getMovesForOpening(opening: string, limit = 469): Promise<string[]> {
     // Return from cache if already loaded
     if (openingMovesCache.current[opening]) {
@@ -4576,7 +4903,7 @@ function App() {
       console.warn(`No moves found for ${opening}`);
       return [];
     }
-  }
+  }*/
 
   async function startOpening(opening: string) {
     setScreen("classic");
@@ -5134,6 +5461,9 @@ function App() {
         alt: "#9c27b0", // purple
         meta: "#fbbf24", // amber/yellowish
       },
+      color: '#ffaa00',
+      secondaryColor: '#4caf50',
+      tertiaryColor: '#f44336',
       arrowLengthReducerDenominator: 8,
       sameTargetArrowLengthReducerDenominator: 4,
       arrowWidthDenominator: 6,
@@ -5180,7 +5510,7 @@ function App() {
     onSquareClick: HPOnSquareClick,
     position: VCPosition,
     squareStyles: VCSquares,
-    id: 'board5',
+    //id: 'board5',
     darkSquareStyle: isPinkMode? { backgroundColor: '#ff66b3'} : { backgroundColor: '#b58863'},
   };
 
@@ -5273,7 +5603,7 @@ function App() {
               }}>Versus HP</div>
               <div onClick={() => {
                 setShowVersusSelect(prev => !prev);
-                setScreen("versusC");
+                setScreen("versusCMenu");
               }}>Versus Classic</div>
             </div>
           )}
@@ -5768,17 +6098,19 @@ function App() {
           {
             ClassicGameRoom?.status === "active" ? (
             <div>
-              <div className="board-layer">
-                <div className="boards">
-                  <div id ="board1">
-                  <Chessboard
-                    options={versusCBoardOptions}
-                  />
-                  </div>
-                  <div id ="board2">
-                  <Chessboard
-                    options={versusCBigBoardOptions} // fix
-                  />
+              <div className="game-container">
+                <div className="board-layer">
+                  <div className="boards">
+                    <div id ="board1">
+                    <Chessboard
+                      options={versusCBoardOptions}
+                    />
+                    </div>
+                    <div id ="board2">
+                    <Chessboard
+                      options={versusCBigBoardOptions} // fix
+                    />
+                    </div>
                   </div>
                 </div>
               </div>
@@ -5796,7 +6128,7 @@ function App() {
             <div>
               <h3>Game Over!</h3>
               <p>{
-                ((isHost && ClassicGameRoom.winner === "host") || (!isHost && ClassicGameRoom.winner === "guest"))
+                ((isHost && ClassicGameRoom.turn === "whost") || (!isHost && ClassicGameRoom.turn === "wguest"))
                   ? "You win!" : ClassicGameRoom.guest_username + " wins"
               }</p>
               <button onClick={() => { setClassicGameRoom(null); setScreen("title"); }}>
