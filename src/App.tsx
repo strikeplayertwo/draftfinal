@@ -1281,15 +1281,13 @@ function App() {
         break;
       }
 
-      // we need to track: their pos, their move (or null if opp), my position, my move/response/best move (or null if me), myeval
-      // round.status reflects turn: playinghost or playingguest, and localize it to "me" or "opp" in turn
-
       // Reset round submission tracking
       myMoveSubmittedRef.current = false;
       myMoveRef.current = "";
       opponentMoveRef.current = "";
 
       if (isHost) {
+        // call function to find position near eval and set 
         console.log(fens.length + " " + daFens.length);
         let fen = fens[Math.floor(Math.random() * fens.length)];
         if(fens.length === 0) fen = daFens[Math.floor(Math.random() * daFens.length)];
@@ -1361,14 +1359,6 @@ function App() {
         .from("hp_game_rooms")
         .update({ [myMoveField]: myMoveRef.current })
         .eq("id", currentRoom.id);
-
-
-      /*await waitUntil(() => myEvalSubmittedRef.current);
-      const myEvalField = isHost ? "host_eval" : "guest_eval";
-      await supabase
-        .from("hp_game_rooms")
-        .update({ [myEvalField]: myEvalRef.current })
-        .eq("id", currentRoom.id);*/
 
       // Wait for opponent's move to appear in Supabase
       await waitUntil(() => {
@@ -1606,30 +1596,6 @@ function App() {
           )
         }   
       }
-      /*if(myMoveRef.current !== bestMove) {
-        setHPArrows(prev => 
-          [...prev, {startSquare: bestMove.substring(0, 2) as Square,
-          endSquare: bestMove.substring(2, 4) as Square,
-          color: 'rgb(0,255,55)',
-          }]
-        )
-        //check whose eval is higher instead of which move equals bestmove
-      }else{ //just bestmove & mymove
-        setHPArrows([
-          {startSquare: myMoveRef.current.substring(0, 2) as Square,
-          endSquare: myMoveRef.current.substring(2, 4) as Square,
-          color: 'rgb(0,255,55)',
-          }
-        ])
-      }
-      if(myMoveRef.current !== oppMove && bestMove !== oppMove){
-        setHPArrows(prev => 
-          [...prev, {startSquare: oppMove.substring(0, 2) as Square,
-            endSquare: oppMove.substring(2, 4) as Square,
-            color: 'rgba(255,0,0,0.2)',
-          }]
-        )
-      }*/
 
       await new Promise(resolve => setTimeout(resolve, 10000)); //wait for new round
 
@@ -1755,30 +1721,6 @@ function App() {
       }
     };
   }, []);
-
-  /*async function submitHPScore(score: number) {
-    if (!HPGameRoom || !user) return;
-    const field = isHost ? "host_score" : "guest_score";
-
-    const { error } = await supabase
-      .from("hp_game_rooms")
-      .update({ [field]: score })
-      .eq("id", HPGameRoom.id);
-
-    if (error) console.error(error);
-    
-    // Check if both players have submitted
-    const bothDone = isHost
-      ? HPGameRoom.guest_score > 0
-      : HPGameRoom.host_score > 0;
-
-    if (bothDone) {
-      await supabase
-        .from("hp_game_rooms")
-        .update({ status: "finished" })
-        .eq("id", gameRoom.id);
-    }
-  }*/
 
   async function findOrCreateRoom(mode: VersusMode) {
     if (!user) return;
@@ -3487,17 +3429,9 @@ function App() {
     if (!tryFenGame) {
       tryFenGame = new Chess(fenBeforeMove);
     }
-    /*let [ourEval, stockfishSetup] = await Promise.all([
-      workerC.getEval(chessGame.fen(), 20),
-      workerD.getBestLine(fenBeforeMove, 20).then(r => { console.log("chooseFen workerB done", r); return r; }),
-    ]);*/
     let ourEval = -1 * await workerC.getEval(chessGame.fen(), 20);
     const stockfishSetup = dailyBestMoves[fenIndex];
     let bestEval = ourEval;
-
-    //const pvb = stockfishSetup.pv;
-    //yconsole.log("Stockfish PV: " + pvb);
-    //let stockfishMove = pvb?.split(" ")?.[0];
     let stockfishMove = stockfishSetup;
     if(stockfishMove !== playerMove){
       tryFenGame.load(fenBeforeMove);
@@ -3809,37 +3743,16 @@ function App() {
     }
     setBeginArrows([]);
     console.log("phase now" + phase);
-    if(phase === 2){
-      //if() return;
-      
-    }else if(phase === 3){
+    if(phase === 2){}else if(phase === 3){
       console.log("ROOKKING");
     }
-
-    
   }
 
   async function mateRunThru(phase: number){
-    if(phase === 2){
-
-    }else{
-
-    }
+    if(phase === 2){}else{}
   }
 
   async function chooseFen(fenBeforeMove: string, playerzMove: string) {
-    /*setShowPopup("Achievement unlocked! " + "The 80 80 Rule");
-    stopPopup("");
-    const { data, error } = await supabase
-      .rpc('unlock_achievement', { 
-        p_user_id: user!.id, 
-        p_achievement_name: "test"
-      });
-    if(error){
-      console.log(data + " " + error.message + " " + error.hint);
-    }else{
-      console.log("DATA" + data);
-    }*/
     const playerMove = uciToSan(playerzMove, fenBeforeMove);
     const chessGame = chessGameRef.current;
     if (!chessGame) return;
@@ -3847,11 +3760,7 @@ function App() {
     if (!tryFenGame) return;
     let ourOldEval = oldEval;
     if(movesplayed === 0) ourOldEval = startingEval;
-
-    let evalA = evalHistory[evalHistory.length - 1];
-    let displayAccuracy = 0;
-    let disbrilcounter = brilcounter;
-    let disbmcounter = bmcounter;
+    let evalA = evalHistory[evalHistory.length - 1], displayAccuracy = 0, disbrilcounter = brilcounter, disbmcounter = bmcounter;
 
     if(isChallenge !== ""){
       if(fenBeforeMove === "rnbqkb1r/pp2ppp1/2p2n1p/6N1/3P4/8/PPP2PPP/R1BQKBNR w KQkq - 0 6" && playerMove === "Nxf7" && !userProgress.unlocked_achievements?.includes("Because I said so")){
@@ -3866,21 +3775,14 @@ function App() {
           console.log(data + " " + error);
         }
       }
-      
       console.log("Evaluating challenge move: " + isChallenge);
-      
       const stockfishSetup = nonePVRef.current;
-      //const stockfishSetup = await workerD.getBestLine(fenBeforeMove, 20).then(r => { console.log("chooseFen workerB done", r); return r; });
-      //const ourEval = -1 * await workerC.getEval(chessGame.fen(), 20);
       let ourEval = -10000;
       let bestEval = ourEval;
       const pvb = stockfishSetup;
       const stockfishMove = pvb?.split(" ")?.[0];
       const stockfishMoveSAN = uciToSan(stockfishMove, fenBeforeMove);
       if(stockfishMoveSAN !== playerMove){       
-        //tryFenGame.load(fenBeforeMove);
-        //tryFenGame.move({from: stockfishMove.substring(0, 2), to: stockfishMove.substring(2, 4), promotion: 'q'});
-        //bestEval = -1 * await workerD.getEval(tryFenGame.fen(), 20);
         ourEval = -1 * await workerC.getEval(chessGame.fen(),20);
         while (stockEvalRef.current === undefined){
           console.log("waiting for stockEval");
@@ -3962,7 +3864,6 @@ function App() {
           setAccuracy(thisaccuracy);
         }
         evalA += 50;
-        //console.log("Checkpoint 1");
       }else{
         const diff = stake >= 5 ? -75 : -50
         setDif(diff);
@@ -3979,33 +3880,13 @@ function App() {
         evalA += diff;
       }
       setEvalHistory(prev => [...prev, evalA]);
-
     }else{
-
-      /*const [result, stockfishSetup] = await Promise.all([
-        workerC.getBestLine(chessGame.fen(), 16).then(r => { console.log("chooseFen workerA done", r); return r; }),
-        workerD.getBestLine(fenBeforeMove, 18).then(r => { console.log("chooseFen workerB done", r); return r; }),
-      ]);*/
       while (nonePVRef.current === ""){
         console.log("waiting for nonePV");
         await new Promise(resolve => setTimeout(resolve, 100));
       }
       const stockfishSetup = nonePVRef.current;
-      /*while (stockEvalRef.current === undefined){
-        console.log("waiting for stockEval");
-        await new Promise(resolve => setTimeout(resolve, 100));
-      }
-      let ourEval = stockEvalRef.current;*/
-      let ourEval = -10000;
-      let bestEval = -10000;
-      //let mate = result.mate;
-
-      let stockMate = "";
-      let ourMate = "";
-      //let ourEval = -1 * await workerC.getEval(chessGame.fen(), 20);
-      
-      let streaker = currentStreak;
-
+      let ourEval = -10000, bestEval = -10000, stockMate = "", ourMate = "", streaker = currentStreak;
       const pvb = stockfishSetup;
       const stockfishMove = pvb?.split(" ")?.[0];
       const stockfishMoveSAN = uciToSan(stockfishMove, fenBeforeMove);
@@ -4022,7 +3903,6 @@ function App() {
         }catch (Exception){
           console.log(Exception + " EXCEPTION");
         }
-        //bestEval = -1 * await workerD.getEval(tryFenGame.fen(), 20);
         while (stockEvalRef.current === undefined){
           console.log("waiting for stockEval");
           await new Promise(resolve => setTimeout(resolve, 100));
@@ -4043,21 +3923,16 @@ function App() {
         bestEval = ourEval;
         console.log(stockfishMoveSAN + " equals " + playerMove);
       }
-      let doublemessage = false;
-      let bonus = 0;
+      let doublemessage = false, bonus = 0;
       let disHighestStreak = highestStreak;
-      disbrilcounter = brilcounter;
-      disbmcounter = bmcounter;
-      let missedmate = false;
-      let generatedmate = false;
-      let lostEval = 0;
+      disbrilcounter = brilcounter, disbmcounter = bmcounter;
+      let missedmate = false, generatedmate = false, lostEval = 0;
       if(Math.trunc(ourEval) === ourEval && Math.trunc(bestEval) !== bestEval){
         console.log("Player missed mate" + ourEval + " " + bestEval);
         setCurrentStreak(0);
         setStreakMsg("Current Streak: 0");
         console.log("Streak ended: " + ourEval + " " + bestEval);
-        streaker = 0;
-        missedmate = true;
+        streaker = 0, missedmate = true;
       }else if(Math.trunc(ourEval) !== ourEval){
         console.log("Player generated mate");
         generatedmate = true;
@@ -4089,7 +3964,6 @@ function App() {
         setbmcounter(prev => prev + 1);
         disbmcounter++;
         doublemessage = true;
-        //new Promise(resolve => setTimeout(resolve, 1000));
         setCurrentStreak(prev => {
           const next = prev + 1;
           let fires = "";
@@ -4153,7 +4027,6 @@ function App() {
         setAccuracy(thisaccuracy);
       }
       console.log("Accuracy " + accuracy + " this: " + thisaccuracy + " Moves: " + movesplayed);
-
       if(thisaccuracy >= 1000 && playerMove === "h4" && !userProgress.unlocked_achievements?.includes("H4!!!")){
         setShowPopup("Achievement unlocked! " + "H4!!!");
         stopPopup();
@@ -4237,7 +4110,6 @@ function App() {
       console.log("starting valuemove final " + attackerValues + " | " + defenderValues);
       const value = await valueMove(attackerValues, defenderValues, startValue, moverValue);
       console.log(attackerValues + " | " + defenderValues + " startvalue: " + startValue + " valueMove: " + value);
-
       if(value < 0 && thisaccuracy >= 1000 && !userProgress.unlocked_achievements?.includes("THE ROOOOOK!!!")){
         setShowPopup("Achievement unlocked! " + "THE ROOOOOK!!!");
         stopPopup();
@@ -4250,7 +4122,6 @@ function App() {
           console.log(data + " " + error);
         }
       }
-
       const bonuses: Record<number, number> = { 1: 25, 2: 50, 3: 80, 4: 125, 5: 200, 6: 300};
       let streakbonus = streaker >= 7 ? 500 : (bonuses[streaker] ?? 0);
       if (stake >= 4 && thisaccuracy < 1000) streakbonus = 0;
@@ -4280,7 +4151,6 @@ function App() {
         console.log("finding generated mate line");
         mate = await workerA.getBestLine(chessGame.fen(), 30).then(r => { console.log("chooseFen generatedmate done", r); return r.mate; });
       }
-
       if (mate !== null){
         console.log("mate not null");
         console.log("finding generated mate line again?");
@@ -4336,7 +4206,6 @@ function App() {
         }//vivian is the best
       }
     }
-
     
     let posType = "choose random";
     const openingMaxPly = await getOpeningMaxPly(gameOpening);
@@ -4346,17 +4215,13 @@ function App() {
       const eligible = selectedLines.length > 0
         ? allLines.filter(l => selectedLines.includes(l.key))
         : allLines.filter(l => !(openingMaxPly < l.plyLength)); // default: all unlocked lines
-
-      //console.log("eligible lines: " + eligible);
       return eligible.map(l => l.line);
-      //return eligible.map(l => l.label + l.line);
     }
     function getActiveLineLabels(opening: string): string[] {
       const allLines = getOpeningLines(opening);
       const eligible = selectedLines.length > 0
         ? allLines.filter(l => selectedLines.includes(l.key))
         : allLines.filter(l => !(openingMaxPly < l.plyLength && l.key !== "base_line" && l.key !== "main_line"))
-      //console.log("eligible lines: " + eligible);
       return eligible.map(l => l.label);
     }
     function getActiveLineKeys(opening: string): string[] {
@@ -4364,7 +4229,6 @@ function App() {
       const eligible = selectedLines.length > 0
         ? allLines.filter(l => selectedLines.includes(l.key))
         : allLines.filter(l => !(openingMaxPly < l.plyLength && l.key !== "base_line" && l.key !== "main_line"))
-      //console.log("eligible lines: " + eligible);
       return eligible.map(l => l.key);
     }
     function sanToUciMultiple(sanMoves: string[]): string[] {
@@ -4449,7 +4313,6 @@ function App() {
               posType = "new challenge line";
               //setShowEffex("CHALLENGE MOVE!");
               //nextEffex("CHALLENGE MOVE!");
-              //sourceLineKey = randLineLabel.split("_")[1];
               sourceLineKey = randLineLabel;
             }else{
               posType = "random line position";
@@ -4465,64 +4328,7 @@ function App() {
     }
 
     console.log(posType);
-    function shortAlerts(fen: string, line: string | null){
-      const alerts: string[] = [];
-      if(line) alerts.push(line);
-      const enPassantSquare = fen.split(" ")[3];
-      const castlingRights = fen.split(" ")[2];
-      if(enPassantSquare !== "-"){
-        alerts.push("En passant square: " + enPassantSquare);
-      }
-      const alertsGame = new Chess(fen);
-      const board = alertsGame.board();
-      let e1e8: boolean[] = [false, false, false, false, false, false];//white king on e1, black king on e8, white rooks on a1 + h1, black rooks on a8 + h8
-      for (let rank = 0; rank < 8; rank++) {
-        for (let file = 0; file < 8; file++) {
-          const piece = board[rank][file];
-          if (!piece) continue;
-          //console.log(piece.type + " " + rank + " " + file + " " + piece.color);
-          if(piece.type === "r"){
-            if(rank === 7 && piece.color === "w"){
-              if(file === 0){
-                e1e8[2] = true;
-              }else if(file === 7){
-                e1e8[3] = true;
-              }
-            }else if(rank === 0 && piece.color === "b"){
-              if(file === 0){
-                e1e8[4] = true;
-              }else if(file === 7){
-                e1e8[5] = true;
-              }
-            }
-            continue;
-          }else if(piece.type === "k"){
-            if(file === 4){
-              if(piece.color === "w" && rank === 7){
-                e1e8[0] = true;
-              }else if(piece.color === "b" && rank === 0){
-                e1e8[1] = true;
-              }
-            }
-            continue;
-          }
-        }
-      }
-      console.log(e1e8);
-      if(e1e8[0] === true){
-        if((e1e8[2] && !castlingRights.includes("Q")) || (e1e8[3] && !castlingRights.includes("K"))){
-          alerts.push("Castling rights: " + castlingRights);
-        }
-      }
-      if(e1e8[1] === true && !alerts.includes(castlingRights)){
-        if((e1e8[4] && !castlingRights.includes("q")) || (e1e8[5] && !castlingRights.includes("k"))){
-          alerts.push("Castling rights: " + castlingRights);
-        }
-      }
-
-      const formatted = alerts.join("\n");
-      setDisplayAlerts(formatted);
-    }
+    
     let newFenny = "";
 
     if(posType === "choose random"){
@@ -4536,12 +4342,12 @@ function App() {
         if(stake >= 3) {
           [score] = await predictCPL(newFens, 8, true, -91, -41, 10, -80, -40);
           console.log("SCORE: " + score);
-        }
-        while(stake >= 3 && score < 20){
-          console.log(stake + " STAKE");
-          newFens = fens[Math.floor(Math.random() * fens.length)];
-          [score] = await predictCPL(newFens, 8, true, -91, -41, 10, -80, -40);
-          console.log("SCORE: " + score);
+          while(score < 20){
+            console.log(stake + " STAKE");
+            newFens = fens[Math.floor(Math.random() * fens.length)];
+            [score] = await predictCPL(newFens, 8, true, -91, -41, 10, -80, -40);
+            console.log("SCORE: " + score);
+          }
         }
         while(bPosHistory.includes(newFens) === true || bigChessPosition === newFens){
           console.log("skipping duplicate fen" + newFens);
@@ -4565,7 +4371,6 @@ function App() {
           if((evalA > evalB && evalB > 0 && (Math.abs(evalB * 10) % 10 === 1) && (stake < 8 || evalA >= 600)) || (evalA < evalB && evalB < 0 && (Math.abs(evalB * 10) % 10 === 1))){
             console.log("MATE SUCCESSFUL");
             const newevalB = evalB;
-            
             setBigChessPosition(newFens);
             chessGame.load(newFens);
             highlightKingSquare(chessGame, "big");
@@ -4579,8 +4384,6 @@ function App() {
           }else if((Math.abs(evalA) > Math.abs(evalB) && evalB < 0 && (Math.abs((evalB * 10) % 10) === 1) && (stake < 8 || Math.abs(evalA) >= 600)) || (Math.abs(evalA) > Math.abs(evalB) && evalB > 0 && (Math.abs(evalB * 10) % 10 === 1))){
             //above line can be simplified
             console.log("SWAPMATE DETECTED" + newFens);
-            
-            //const daMate = await workerC.getBestLine(newFens, 26);
             if(daMate === ""){
               console.log("regetting swapmate");
               daMate = (await workerC.getBestLine(newFens, 26)).pv;
@@ -4673,7 +4476,6 @@ function App() {
               deepMate = true;
             }
           }
-
           if (((evalA < newevalB / 0.5) && (evalA > newevalB * 0.5) && (evalA >= 0)) || ((evalA > newevalB / 0.5) && (evalA < newevalB * 0.5) && (evalA <= 0))){
             if(!(Math.abs(newevalB) * 10 % 10 === 1 && deepMate === false)){
               if(bPosHistory.includes(chessGame.fen()) === true || bigChessPosition === newFens){
@@ -4711,7 +4513,7 @@ function App() {
     }else if (posType === "challenge line"){
       setReqMove("none");
       newFenny = fen;
-   //fix -- is this right?
+    //fix -- is this right?
     }else if (posType === "new challenge line"){
       setReqMove("none");
       const [newMoveUci, newFens] = await generateBranchMove(fen); 
@@ -4776,6 +4578,242 @@ function App() {
     }
   }
 
+  function shortAlerts(fen: string, line: string | null){
+    const alerts: string[] = [];
+    if(line) alerts.push(line);
+    const enPassantSquare = fen.split(" ")[3];
+    const castlingRights = fen.split(" ")[2];
+    if(enPassantSquare !== "-"){
+      alerts.push("En passant square: " + enPassantSquare);
+    }
+    const alertsGame = new Chess(fen);
+    const board = alertsGame.board();
+    let e1e8: boolean[] = [false, false, false, false, false, false];//white king on e1, black king on e8, white rooks on a1 + h1, black rooks on a8 + h8
+    for (let rank = 0; rank < 8; rank++) {
+      for (let file = 0; file < 8; file++) {
+        const piece = board[rank][file];
+        if (!piece) continue;
+        if(piece.type === "r"){
+          if(rank === 7 && piece.color === "w"){
+            if(file === 0){
+              e1e8[2] = true;
+            }else if(file === 7){
+              e1e8[3] = true;
+            }
+          }else if(rank === 0 && piece.color === "b"){
+            if(file === 0){
+              e1e8[4] = true;
+            }else if(file === 7){
+              e1e8[5] = true;
+            }
+          }
+          continue;
+        }else if(piece.type === "k"){
+          if(file === 4){
+            if(piece.color === "w" && rank === 7){
+              e1e8[0] = true;
+            }else if(piece.color === "b" && rank === 0){
+              e1e8[1] = true;
+            }
+          }
+          continue;
+        }
+      }
+    }
+    console.log(e1e8);
+    if(e1e8[0] === true){
+      if((e1e8[2] && !castlingRights.includes("Q")) || (e1e8[3] && !castlingRights.includes("K"))){
+        alerts.push("Castling rights: " + castlingRights);
+      }
+    }
+    if(e1e8[1] === true && !alerts.includes(castlingRights)){
+      if((e1e8[4] && !castlingRights.includes("q")) || (e1e8[5] && !castlingRights.includes("k"))){
+        alerts.push("Castling rights: " + castlingRights);
+      }
+    }
+
+    const formatted = alerts.join("\n");
+    setDisplayAlerts(formatted);
+  }
+
+  async function getPosNearEval(evalA: number, fens: string[], maxAttempts: number, stake3: boolean, dealWithMate: boolean, type: string) : Promise<boolean> {
+    const chessGame = chessGameRef.current;
+    if (!chessGame) {
+      console.log("no chessgame"); 
+      return false;
+    }
+    let attempts = 0;
+    let newFens = "";
+    let newevalB = 10000;
+    while (attempts < maxAttempts) {
+      newFens = fens[Math.floor(Math.random() * fens.length)];
+      let score = 0;
+      if (stake3) {
+        [score] = await predictCPL(newFens, 8, true, -91, -41, 10, -80, -40);
+        console.log("SCORE: " + score);
+        while(score < 20){
+          attempts++;
+          console.log(stake + " STAKE");
+          newFens = fens[Math.floor(Math.random() * fens.length)];
+          [score] = await predictCPL(newFens, 8, true, -91, -41, 10, -80, -40);
+          console.log("SCORE: " + score);
+        }
+      }
+      while(bPosHistory.includes(newFens) === true || bigChessPosition === newFens){
+        console.log("skipping duplicate fen" + newFens);
+        if(bigChessPosition === newFens){
+          console.log("skipping REPEAT fen" + newFens);
+        }
+        newFens = fens[Math.floor(Math.random() * fens.length)];
+      }
+      console.log(bPosHistory + " | " + bigChessPosition + " | " + newFens);
+      let evalB = await workerC.getEval(newFens, 10);
+      let daMate = "";
+      let highRes = false;
+      if(Math.abs(evalB) > 1000 && Math.abs(evalA) > 300 && Math.abs(evalA) > Math.abs(evalB) * 0.5){
+        const [daEvalB, daDaMate] = await resolveEval(newFens, 16, evalB);
+        evalB = daEvalB
+        daMate = daDaMate;
+        highRes = true;
+      }
+      if(evalB !== Math.trunc(evalB) && dealWithMate){
+        console.log("MATE DETECTED");
+        if((evalA > evalB && evalB > 0 && (Math.abs(evalB * 10) % 10 === 1) && (stake < 8 || evalA >= 600)) || (evalA < evalB && evalB < 0 && (Math.abs(evalB * 10) % 10 === 1))){
+          console.log("MATE SUCCESSFUL");
+          const newevalB = evalB;
+          setBigChessPosition(newFens);
+          chessGame.load(newFens);
+          highlightKingSquare(chessGame, "big");
+          const difference = evalA - newevalB;
+          setOldEval(newevalB);
+          setDif(difference);
+          console.log("Success 1! Mate found " + evalA + " " + evalB + " " + newevalB + " " + difference);
+          setBPosHistory(prev => [...prev, newFens]);
+          shortAlerts(newFens, "");
+          return true;
+        }else if((Math.abs(evalA) > Math.abs(evalB) && evalB < 0 && (Math.abs((evalB * 10) % 10) === 1) && (stake < 8 || Math.abs(evalA) >= 600)) || (Math.abs(evalA) > Math.abs(evalB) && evalB > 0 && (Math.abs(evalB * 10) % 10 === 1))){
+          //above line can be simplified
+          console.log("SWAPMATE DETECTED" + newFens);
+          if(daMate === ""){
+            console.log("regetting swapmate");
+            daMate = (await workerC.getBestLine(newFens, 26)).pv;
+          }
+          const matePV = daMate?.split(" ");
+          const swapMove = matePV[0];
+          chessGame.load(newFens);
+          try{
+            chessGame.move({from: swapMove.substring(0, 2), to: swapMove.substring(2, 4), promotion: 'q'});
+            console.log("swapmate successful?" + evalA + " " + evalB);
+          }catch{
+            console.log("invalid move in mateSwapFen" + swapMove);
+          }
+          setBigChessPosition(chessGame.fen());
+          highlightKingSquare(chessGame, "big");
+          const difference = evalA - evalB;
+          setOldEval(evalB);
+          setDif(difference);
+          setBPosHistory(prev => [...prev, chessGame.fen()]);
+          shortAlerts(chessGame.fen(), "");
+          return true;
+        }
+      }
+      if (Math.abs(evalA) < 50){
+        if ((evalA - evalB <= 30) && (evalA - evalB >= -30)){
+          newevalB = await workerD.getEval(newFens, 18); 
+          console.log("Success 1! Elo Within 30 " + evalA + " " + evalB + " " + newevalB + " difference");
+          break;
+        }
+      }else if (((evalA < evalB / 0.6) && (evalA > evalB * 0.6) && (evalA >= 0)) || ((evalA > evalB / 0.6) && (evalA < evalB * 0.6) && (evalA <= 0))){
+        newevalB = evalB;
+        let deepMate = true;
+        if(highRes === true){
+          // fix what does this do
+        }else{
+          newevalB = await workerC.getEval(newFens, 18);
+          deepMate = false;
+          if(Math.abs(newevalB) > 1000 && Math.abs(evalA) > 300 && Math.abs(evalA) > Math.abs(newevalB) * 0.5){
+            const [daNewEvalB] = await resolveEval(newFens, 16, newevalB);
+            newevalB = daNewEvalB;
+            deepMate = true;
+          }
+        }
+        if (((evalA < newevalB / 0.5) && (evalA > newevalB * 0.5) && (evalA >= 0)) || ((evalA > newevalB / 0.5) && (evalA < newevalB * 0.5) && (evalA <= 0))){
+          if(!(Math.abs(newevalB) * 10 % 10 === 1 && deepMate === false)){
+            console.log("Success 2! Elo within division range" + evalA + " " + evalB + " " + newevalB + " difference");
+            break;
+          }else{
+            console.log("IGNORING MATE");
+          }
+        }else{
+          console.log("Inaccuracy error");
+        }
+      }else if (((Math.abs(evalA) < Math.abs(evalB) / 0.75) && (Math.abs(evalA) > Math.abs(evalB) * 0.75)) || ((Math.abs(evalA) > Math.abs(evalB) / 0.75) && (Math.abs(evalA) < Math.abs(evalB) * 0.75))){
+        const result4 = await workerC.getBestLine(newFens, 18);
+        const pvswap = result4.pv;
+        const swapMove = pvswap?.split(" ")?.[0];
+        chessGame.load(newFens);
+        try{
+          chessGame.move({from: swapMove.substring(0, 2), to: swapMove.substring(2, 4), promotion: 'q'});
+        }catch{
+          console.log("invalid move in swapFen");
+        }
+        newevalB = evalB;
+        let deepMate = true;
+        if(highRes === true){
+          
+        }else{
+          newevalB = await workerB.getEval(chessGame.fen(), 18);
+          deepMate = false;
+          if(Math.abs(newevalB) > 1000 && Math.abs(evalA) > 300 && Math.abs(evalA) > Math.abs(newevalB) * 0.5){
+            const [daNewEvalB] = await resolveEval(chessGame.fen(), 16, newevalB);
+            newevalB = daNewEvalB;
+            deepMate = true;
+          }
+        }
+        if (((evalA < newevalB / 0.5) && (evalA > newevalB * 0.5) && (evalA >= 0)) || ((evalA > newevalB / 0.5) && (evalA < newevalB * 0.5) && (evalA <= 0))){
+          if(!(Math.abs(newevalB) * 10 % 10 === 1 && deepMate === false)){
+            if(bPosHistory.includes(chessGame.fen()) === true || bigChessPosition === newFens){
+              console.log("skipping duplicate swap fen" + chessGame.fen());
+              if(bigChessPosition === newFens){
+                console.log("skipping REPEAT swap fen" + chessGame.fen());
+              }
+            }else{
+              console.log("Success 3! Elo swapped" + evalA + " " + evalB + " " + newevalB + " difference");
+              break;
+            }
+          }else{
+            console.log("IGNORING SWAPMATE");
+          }
+        }else{
+          console.log("Inaccuracy error on swap");
+        };
+      }
+      console.log("Eval1: " + evalA + " Eval2: " + evalB);
+      attempts++;
+    }
+    if (attempts == maxAttempts) {
+      console.log("Failure");
+      /*if(evalA > 0){
+        triggerEnd("You win! Final stats: Accuracy: " + displayAccuracy/10 + ", Moves played: " + (movesplayed + 1) + ", Highest Streak: " + (highestStreak) + ", Brilliant Moves Played: " + (disbrilcounter) + ", Best Moves Played: " + (disbmcounter)  + ", Starting Eval: " + startingEval + ", Final Eval: " + evalA, displayAccuracy/10, "Win", gameOpening);
+      }else{
+        triggerEnd("Game over! Final stats: Accuracy: " + displayAccuracy/10 + ", Moves played: " + (movesplayed + 1) + ", Highest Streak: " + (highestStreak) + ", Brilliant Moves Played: " + (disbrilcounter) + ", Best Moves Played: " + (disbmcounter)  + ", Starting Eval: " + startingEval + ", Final Eval: " + evalA, displayAccuracy/10, "Loss", gameOpening);
+      }*/
+      return false;
+    } else {
+      if (type != "VC") {
+        setBigChessPosition(newFens);
+        chessGame.load(newFens);
+        highlightKingSquare(chessGame, "big");
+        setOldEval(newevalB);
+        const difference = evalA - newevalB;
+        setDif(difference);
+        setBPosHistory(prev => [...prev, newFens]);
+        shortAlerts(newFens, "");
+      }
+      return true;
+    }
+  }
+
   function getMoveOptions(square: Square, chessInstance: Chess = chessGameRef.current as Chess) {
     const chess = chessInstance;
     if (!chess) return;
@@ -4790,6 +4828,8 @@ function App() {
         setBeginSquares({});
       } else if (screen === "versusHP"){
         setHPSquares({});
+      } else if (screen === "versusC"){
+        setVCSquares({});
       } else {
         setOptionSquares({});
       }
@@ -4807,18 +4847,19 @@ function App() {
     newSquares[square] = {
       background: 'rgba(255, 255, 0, 0.4)'
     };
-    if (screen === "daily"){
+    if (screen === "daily") {
       setDailySquares(newSquares);
-    }else if (screen === "beginner"){
+    } else if (screen === "beginner") {
       setBeginSquares(newSquares);
-    }else if (screen === "versusHP"){
+    } else if (screen === "versusHP") {
       setHPSquares(newSquares);
-    }else{
+    } else if (screen === "versusC") {
+      setVCSquares(newSquares);
+    } else {
       setOptionSquares(newSquares);
     }
     return true;
   }
-
   /*function sanToUci(sanMove: string): string {
     const openingMover = new Chess();
     try {
@@ -4829,16 +4870,13 @@ function App() {
       return "";
     }
   }*/
-
   const openingFensCache = useRef<Record<string, string[]>>({});
-
   async function getFENsForOpening(opening: string, limit = 469): Promise<string[]> {
     // Return from cache if already loaded
     if (openingFensCache.current[opening]) {
       console.log("idk what this does either");
       return openingFensCache.current[opening].slice(0, limit);
     }
-
     const filename = opening.toLowerCase().replace(/[^a-z0-9]/g, "_");
     const base = import.meta.env.BASE_URL;
     console.log("Fetching:", `/opening-fens/${filename}.json`);
@@ -4846,9 +4884,7 @@ function App() {
       const res = await fetch(`${base}opening-fens/${filename}.json`);
       if (!res.ok) throw new Error("Not found");
       const fens: string[] = await res.json();
-      //console.log(fens);
       openingFensCache.current[opening] = fens;
-      //console.log(openingFensCache.current[opening]);
       const sendFens: string[] = [];
       while (sendFens.length < limit){
         sendFens.push(fens[Math.trunc(Math.random() * fens.length)]);
@@ -4861,9 +4897,6 @@ function App() {
         console.log("idk what this does");
         return openingFensCache.current["None"].slice(0, limit);
       }
-      //const res = await fetch(`${base}opening-fens/none.json`);
-      //const fens: string[] = await res.json();
-      //openingFensCache.current["None"] = fens;
       const sendFens: string[] = [];
       while (sendFens.length < limit){
         let randOpening = openings[Math.trunc(2 + (Math.random() * (openings.length - 2)))];
@@ -6284,13 +6317,6 @@ function App() {
         </div>
           {/* result UI */}
         </div>
-        {/*<div
-          className={`overlay ${afterBoard ? "overlay-front" : "overlay-back"}`}
-        >
-        <div className="analysis-box">
-          <BoardPopup pos={pos}/> 
-        </div>
-        </div>*/}
         <div
           className={`overlay ${gameResult ? "overlay-front" : "overlay-back"}`}
         >
