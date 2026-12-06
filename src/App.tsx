@@ -4081,23 +4081,17 @@ function App() {
           console.log("achievement error");
         }
       }
-      console.log("starting valuemove");
       const chezzGame = new Chess(fenBeforeMove);
-      console.log("starting valuemove 1a");
       const startPiece = chezzGame.get(playerzMove.substring(2, 4) as Square);
       const startValue = startPiece ? PIECE_VALUES[startPiece.type] : 0;
       chezzGame.move({from: playerzMove.substring(0, 2) as Square, to: playerzMove.substring(2, 4) as Square, promotion: 'q'});
       const tgtSquare = playerzMove.substring(2, 4) as Square;
-      console.log("starting valuemove 1b");
       const attackers = chezzGame.attackers(tgtSquare, chezzGame.turn() === "w" ? "w" : "b");
-      console.log("starting valuemove 1c");
       const defenders = chezzGame.attackers(tgtSquare, chezzGame.turn() === "w" ? "b" : "w");
-      console.log("starting valuemove 2");
       const attackerValues = attackers.map(a => {
         const piece = chezzGame.get(a);
         return piece ? PIECE_VALUES[piece.type] : 0;
       });
-      console.log("starting valuemove 2b");
       const defenderValues = defenders.map(d => {
         const piece = chezzGame.get(d);
         return piece ? PIECE_VALUES[piece.type] : 0;
@@ -4243,7 +4237,6 @@ function App() {
       }
       return ucis;
     }
-
     function getLineUCIs(line: string): string[] {
       const lineMovesSAN = line.split(" ");
       //console.log ("lineMovesSAN: " + lineMovesSAN);
@@ -4334,181 +4327,13 @@ function App() {
     if(posType === "choose random"){
       setReqMove("none");
       setIsChallenge("");
-      let attempts = 0;
-      const MAX_ATTEMPTS = 400;
-      while (attempts < MAX_ATTEMPTS) {
-        let newFens = fens[Math.floor(Math.random() * fens.length)];
-        let score = 0;
-        if(stake >= 3) {
-          [score] = await predictCPL(newFens, 8, true, -91, -41, 10, -80, -40);
-          console.log("SCORE: " + score);
-          while(score < 20){
-            console.log(stake + " STAKE");
-            newFens = fens[Math.floor(Math.random() * fens.length)];
-            [score] = await predictCPL(newFens, 8, true, -91, -41, 10, -80, -40);
-            console.log("SCORE: " + score);
-          }
+      let foundPos = getPosNearEval(evalA, fens, 400, stake>=3, true, "chooseFen");
+      if (!foundPos) {
+        if(evalA > 0){
+          triggerEnd("You win! Final stats: Accuracy: " + displayAccuracy/10 + ", Moves played: " + (movesplayed + 1) + ", Highest Streak: " + (highestStreak) + ", Brilliant Moves Played: " + (disbrilcounter) + ", Best Moves Played: " + (disbmcounter)  + ", Starting Eval: " + startingEval + ", Final Eval: " + evalA, displayAccuracy/10, "Win", gameOpening);
+        }else{
+          triggerEnd("Game over! Final stats: Accuracy: " + displayAccuracy/10 + ", Moves played: " + (movesplayed + 1) + ", Highest Streak: " + (highestStreak) + ", Brilliant Moves Played: " + (disbrilcounter) + ", Best Moves Played: " + (disbmcounter)  + ", Starting Eval: " + startingEval + ", Final Eval: " + evalA, displayAccuracy/10, "Loss", gameOpening);
         }
-        while(bPosHistory.includes(newFens) === true || bigChessPosition === newFens){
-          console.log("skipping duplicate fen" + newFens);
-          if(bigChessPosition === newFens){
-            console.log("skipping REPEAT fen" + newFens);
-          }
-          newFens = fens[Math.floor(Math.random() * fens.length)];
-        }
-        console.log(bPosHistory + " | " + bigChessPosition + " | " + newFens);
-        let evalB = await workerC.getEval(newFens, 10);
-        let daMate = "";
-        let highRes = false;
-        if(Math.abs(evalB) > 1000 && Math.abs(evalA) > 300 && Math.abs(evalA) > Math.abs(evalB) * 0.5){
-          const [daEvalB, daDaMate] = await resolveEval(newFens, 16, evalB);
-          evalB = daEvalB
-          daMate = daDaMate;
-          highRes = true;
-        }
-        if(evalB !== Math.trunc(evalB)){
-          console.log("MATE DETECTED");
-          if((evalA > evalB && evalB > 0 && (Math.abs(evalB * 10) % 10 === 1) && (stake < 8 || evalA >= 600)) || (evalA < evalB && evalB < 0 && (Math.abs(evalB * 10) % 10 === 1))){
-            console.log("MATE SUCCESSFUL");
-            const newevalB = evalB;
-            setBigChessPosition(newFens);
-            chessGame.load(newFens);
-            highlightKingSquare(chessGame, "big");
-            const difference = evalA - newevalB;
-            setOldEval(newevalB);
-            setDif(difference);
-            console.log("Success 1! Mate found " + evalA + " " + evalB + " " + newevalB + " " + difference);
-            setBPosHistory(prev => [...prev, newFens]);
-            shortAlerts(newFens, "");
-            return;
-          }else if((Math.abs(evalA) > Math.abs(evalB) && evalB < 0 && (Math.abs((evalB * 10) % 10) === 1) && (stake < 8 || Math.abs(evalA) >= 600)) || (Math.abs(evalA) > Math.abs(evalB) && evalB > 0 && (Math.abs(evalB * 10) % 10 === 1))){
-            //above line can be simplified
-            console.log("SWAPMATE DETECTED" + newFens);
-            if(daMate === ""){
-              console.log("regetting swapmate");
-              daMate = (await workerC.getBestLine(newFens, 26)).pv;
-            }
-            const matePV = daMate?.split(" ");
-            const swapMove = matePV[0];
-            chessGame.load(newFens);
-            try{
-              chessGame.move({from: swapMove.substring(0, 2), to: swapMove.substring(2, 4), promotion: 'q'});
-              console.log("swapmate successful?" + evalA + " " + evalB);
-            }catch{
-              console.log("invalid move in mateSwapFen" + swapMove);
-            }
-            setBigChessPosition(chessGame.fen());
-            highlightKingSquare(chessGame, "big");
-            const difference = evalA - evalB;
-            setOldEval(evalB);
-            setDif(difference);
-            setBPosHistory(prev => [...prev, chessGame.fen()]);
-            shortAlerts(chessGame.fen(), "");
-            return;
-          }
-        }
-        if (Math.abs(evalA) < 50){
-          if ((evalA - evalB <= 30) && (evalA - evalB >= -30)){
-            setBigChessPosition(newFens);
-            chessGame.load(newFens);
-            highlightKingSquare(chessGame, "big");
-            let newevalB = await workerD.getEval(newFens, 18);
-            const difference = evalA - newevalB;
-            setOldEval(newevalB);
-            setDif(difference);
-            console.log("Success 1! Elo Within 30 " + evalA + " " + evalB + " " + newevalB + " " + difference);
-            setBPosHistory(prev => [...prev, newFens]);
-            shortAlerts(newFens, "");
-            return;
-          }
-        }else if (((evalA < evalB / 0.6) && (evalA > evalB * 0.6) && (evalA >= 0)) || ((evalA > evalB / 0.6) && (evalA < evalB * 0.6) && (evalA <= 0))){
-          let newevalB = evalB;
-          let deepMate = true;
-          if(highRes === true){
-            
-          }else{
-            newevalB = await workerC.getEval(newFens, 18);
-            deepMate = false;
-            if(Math.abs(newevalB) > 1000 && Math.abs(evalA) > 300 && Math.abs(evalA) > Math.abs(newevalB) * 0.5){
-              const [daNewEvalB] = await resolveEval(newFens, 16, newevalB);
-              newevalB = daNewEvalB;
-              deepMate = true;
-            }
-          }
-          if (((evalA < newevalB / 0.5) && (evalA > newevalB * 0.5) && (evalA >= 0)) || ((evalA > newevalB / 0.5) && (evalA < newevalB * 0.5) && (evalA <= 0))){
-            if(!(Math.abs(newevalB) * 10 % 10 === 1 && deepMate === false)){
-              setBigChessPosition(newFens);
-              chessGame.load(newFens);
-              highlightKingSquare(chessGame, "big");
-              setOldEval(newevalB);
-              const difference = evalA - newevalB;
-              setDif(difference);
-              console.log("Success 2! Elo within division range" + evalA + " " + evalB + " " + newevalB + " " + difference);
-              setBPosHistory(prev => [...prev, newFens]);
-              shortAlerts(newFens, "");
-              return;
-            }else{
-              console.log("IGNORING MATE");
-            }
-          }else{
-            console.log("Inaccuracy error");
-          }
-        }else if (((Math.abs(evalA) < Math.abs(evalB) / 0.75) && (Math.abs(evalA) > Math.abs(evalB) * 0.75)) || ((Math.abs(evalA) > Math.abs(evalB) / 0.75) && (Math.abs(evalA) < Math.abs(evalB) * 0.75))){
-          const result4 = await workerC.getBestLine(newFens, 18);
-          const pvswap = result4.pv;
-          const swapMove = pvswap?.split(" ")?.[0];
-          chessGame.load(newFens);
-          try{
-            chessGame.move({from: swapMove.substring(0, 2), to: swapMove.substring(2, 4), promotion: 'q'});
-          }catch{
-            console.log("invalid move in swapFen");
-          }
-          let newevalB = evalB;
-          let deepMate = true;
-          if(highRes === true){
-            
-          }else{
-            newevalB = await workerB.getEval(chessGame.fen(), 18);
-            deepMate = false;
-            if(Math.abs(newevalB) > 1000 && Math.abs(evalA) > 300 && Math.abs(evalA) > Math.abs(newevalB) * 0.5){
-              const [daNewEvalB] = await resolveEval(chessGame.fen(), 16, newevalB);
-              newevalB = daNewEvalB;
-              deepMate = true;
-            }
-          }
-          if (((evalA < newevalB / 0.5) && (evalA > newevalB * 0.5) && (evalA >= 0)) || ((evalA > newevalB / 0.5) && (evalA < newevalB * 0.5) && (evalA <= 0))){
-            if(!(Math.abs(newevalB) * 10 % 10 === 1 && deepMate === false)){
-              if(bPosHistory.includes(chessGame.fen()) === true || bigChessPosition === newFens){
-                console.log("skipping duplicate swap fen" + chessGame.fen());
-                if(bigChessPosition === newFens){
-                  console.log("skipping REPEAT swap fen" + chessGame.fen());
-                }
-              }else{
-                setBigChessPosition(chessGame.fen());
-                highlightKingSquare(chessGame, "big");
-                setOldEval(newevalB);
-                const difference = evalA - newevalB;
-                setDif(difference);
-                console.log("Success 3! Elo swapped" + evalA + " " + evalB + " " + newevalB + " " + difference);
-                setBPosHistory(prev => [...prev, chessGame.fen()]);
-                shortAlerts(chessGame.fen(), "");
-                return;
-              }
-            }else{
-              console.log("IGNORING SWAPMATE");
-            }
-          }else{
-            console.log("Inaccuracy error on swap");
-          };
-        }
-        console.log("Eval1: " + evalA + " Eval2: " + evalB);
-        attempts++;
-      }
-      console.log("Failure");
-      if(evalA > 0){
-        triggerEnd("You win! Final stats: Accuracy: " + displayAccuracy/10 + ", Moves played: " + (movesplayed + 1) + ", Highest Streak: " + (highestStreak) + ", Brilliant Moves Played: " + (disbrilcounter) + ", Best Moves Played: " + (disbmcounter)  + ", Starting Eval: " + startingEval + ", Final Eval: " + evalA, displayAccuracy/10, "Win", gameOpening);
-      }else{
-        triggerEnd("Game over! Final stats: Accuracy: " + displayAccuracy/10 + ", Moves played: " + (movesplayed + 1) + ", Highest Streak: " + (highestStreak) + ", Brilliant Moves Played: " + (disbrilcounter) + ", Best Moves Played: " + (disbmcounter)  + ", Starting Eval: " + startingEval + ", Final Eval: " + evalA, displayAccuracy/10, "Loss", gameOpening);
       }
     }else if (posType === "challenge line"){
       setReqMove("none");
