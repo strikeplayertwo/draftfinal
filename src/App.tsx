@@ -1267,31 +1267,12 @@ function App() {
       if (!ClassicGameRoom) break;
       const currentRoom = VCGameRoomRef.current ?? ClassicGameRoom;
       if (!currentRoom) break;
-      if (currentRoom.status != "finished") {
+      if (currentRoom.status === "finished") {
         console.log("breaking because winner is " + currentRoom.turn);
         break;
       }
       myMoveSubmittedRef.current = false;
       myMoveRef.current = "";
-      //opponentMoveRef.current = "";
-      if (isHost) {
-        let foundPos = getPosNearEval(ClassicGameRoom.current_eval, fens, 800, false, false, "VC"); // pos becomes chessgame.fen
-        // handle foundPos is false or if found mate
-        /* setVCPosition(chessGame.fen());
-        highlightKingSquare(chessGame, "big");
-        setOldEval(newevalB);
-        const difference = evalA - newevalB;
-        setDif(difference);
-        setBPosHistory(prev => [...prev, chessGame.fen()]);
-        shortAlerts(newFens, "");*/
-        
-        const turn = VCGameRoomRef.current!.turn == "host" || VCGameRoomRef.current!.turn == null ? "guest" : "host";
-        await supabase // guest goes first
-          .from("classic_game_rooms")
-          .update({ current_fen: foundPos, turn: turn })
-          .eq("id", VCGameRoomRef.current!.id)
-      }
-      console.log("done");
 
       // Wait for fen to be synced
       await waitUntil(() => !!VCGameRoomRef.current?.current_fen);
@@ -1322,7 +1303,7 @@ function App() {
         setBigOverHead("");
         // wait for my move
         await waitUntil(() => myMoveSubmittedRef.current);
-        setVCBigSquares(prev => {
+        /*setVCBigSquares(prev => {
           const newSquareStyles = {
             ...prev
           };
@@ -1339,16 +1320,94 @@ function App() {
             endSquare: myMoveRef.current.substring(2, 4) as Square,
             color: 'rgba(255,0,0,0.2)',
           }]
-        );
+        );*/
+        // evaluate my move
+
+        // find new pos near updated eval
         // Sync my move to Supabase
-        const myMoveField = isHost ? "host_move" : "guest_move";
         await supabase
           .from("classic_game_rooms")
-          .update({ [myMoveField]: myMoveRef.current })
+          .update({ "prev_move": myMoveRef.current })
           .eq("id", currentRoom.id);
-        // evaluate my move
+
+        let lastEval = VCGameRoomRef.current!.current_eval;
+        chessGame.load(fen);
+        const myMove = myMoveRef.current;
+        console.log(myMove);
+        try{
+          chessGame.move({
+            from: myMove.substring(0,2), 
+            to: myMove.substring(2,4), 
+            promotion: 'q'
+          })
+        } catch (e) {console.error(e);}
+        while (nonePVRef.current === ""){
+          console.log("waiting for nonePV");
+          await new Promise(resolve => setTimeout(resolve, 100));
+        }
+        const stockfishSetup = nonePVRef.current;
+        let ourEval = -10000, bestEval = -10000, stockMate = "", ourMate = "";
+        const pvb = stockfishSetup;
+        const stockfishMove = pvb?.split(" ")?.[0];
+        const stockfishMoveSAN = uciToSan(stockfishMove, fen);
+        if(stockfishMoveSAN !== myMove){
+          console.log("GETTING EVAL" + chessGame.fen());
+          ourEval = -1 * await workerC.getEval(chessGame.fen(), 20);
+          if(Math.abs(ourEval) > 1000){
+            const [daOurEval, potMate] = await resolveEval(chessGame.fen(), 16, ourEval * -1);
+            ourEval = -1 * daOurEval;
+            ourMate = potMate;
+          }
+          let tryFenGame = tryFenRef.current;
+          if (!tryFenGame) {
+            tryFenGame = new Chess(fen);
+          }
+          tryFenGame.load(fen);
+          try {
+            tryFenGame.move({from: stockfishMove.substring(0, 2), to: stockfishMove.substring(2, 4), promotion: 'q'});
+          } catch (e) {console.error(e);}
+          while (stockEvalRef.current === undefined){
+            console.log("waiting for stockEval");
+            await new Promise(resolve => setTimeout(resolve, 100));
+          }
+          bestEval = -1 * stockEvalRef.current;
+          if(Math.abs(bestEval) > 1000){
+            const [daBestEval, potMate] = await resolveEval(tryFenGame.fen(), 16, bestEval * -1);
+            bestEval = -1 * daBestEval;
+            stockMate = potMate;
+          }
+          console.log(stockfishMove + " not equals " + myMove);
+        }else{
+          while (stockEvalRef.current === undefined){
+            console.log("waiting for stockEval");
+            await new Promise(resolve => setTimeout(resolve, 100));
+          }
+          ourEval =  -1 * stockEvalRef.current;
+          bestEval = ourEval;
+          console.log(stockfishMoveSAN + " equals " + myMove);
+        }
+        let ourEvalDif = Math.min(ourEval - bestEval, 0) // don't allow brilliants to raise eval
+        let newEval = isHost ? lastEval + ourEvalDif : lastEval - ourEvalDif;
+
+        let foundPos = getPosNearEval(newEval, fens, 800, false, false, "VC"); // pos becomes chessgame.fen
+        // handle foundPos is false or if found mate
+        /* setVCPosition(chessGame.fen());
+        highlightKingSquare(chessGame, "big");
+        setOldEval(newevalB);
+        const difference = evalA - newevalB;
+        setDif(difference);
+        setBPosHistory(prev => [...prev, chessGame.fen()]);
+        shortAlerts(newFens, "");*/
+
+        // Update turn, current_fen, prev_fen, prev_move, current_eval
+        const turn = VCGameRoomRef.current!.turn == "host" || VCGameRoomRef.current!.turn == null ? "guest" : "host";
+        await supabase // guest goes first
+          .from("classic_game_rooms")
+          .update({ current_fen: foundPos, turn: turn, prev_fen: fen, prev_move: myMove, current_eval: newEval })
+          .eq("id", VCGameRoomRef.current!.id)
         
-        // update supabase and turn
+        // update sudden_death_phase (if applicable), strikes (if applicable), status (if applicable)
+
         /*
         // wait until not my turn
         if (isHost) {
@@ -1389,142 +1448,14 @@ function App() {
       }
 
       if(isHost){
-        let myEvalDif = 10000;
-        const chessGame = chessGameRef.current;
-        chessGame.load(gameRoomRef.current!.current_fen);
-        const usedMove = myMoveRef.current;
-        console.log(usedMove);
-        try{
-          chessGame.move({
-            from: usedMove.substring(0,2), 
-            to: usedMove.substring(2,4), 
-            promotion: 'q'
-          })
-        }catch (e){
-          console.error(e);
-        }
-        console.log("GETTING EVAL" + chessGame.fen());
-        try {
-          myEval = -1 * await workerD.getEval(chessGame.fen(), 20);
-        } catch (e) {
-          console.error(e);
-        }
-        console.log("SUBMITTING EVAL" + myEval);
-        if(gameRoomRef.current!.guest_move == gameRoomRef.current!.host_move){
-          oppEval = myEval;
-        }else{
-          console.log("MOVES DIFFERENT");
-          chessGame.load(gameRoomRef.current!.current_fen);
-          console.log("chessfen" + chessGame.fen());
-          try{
-            chessGame.move({
-              from: gameRoomRef.current!.guest_move.substring(0,2), 
-              to: gameRoomRef.current!.guest_move.substring(2,4), 
-              promotion: 'q'
-            })
-          }catch (e){
-            console.log(e);
-          }
-          console.log("GETTING EVAL" + chessGame.fen());
-          try {
-            oppEval = -1 * await workerC.getEval(chessGame.fen(), 20);
-          } catch (e) {
-            console.log(e);
-          }
-        }
-        console.log("SUBMITTING EVAL" + oppEval);
-        console.log("my eval:", myEval, "opponent eval:", oppEval);
-        setMyWin(Math.round(1000 * getWinProbability(myEval)) / 10);
-        setOppWin(Math.round(1000 * getWinProbability(oppEval)) / 10);
-        let dmg = myEval - oppEval;
-        console.log("OLD DMG: " + dmg);
-        if (dmg != 0) dmg = Math.round(10 * calculateWinProbDiff(Math.min(myEval, oppEval), Math.max(myEval, oppEval)));
-        console.log("NEW DMG: " + dmg);
-        const winner = (dmg > 0 && myEval - oppEval > 0) ? "me" : (dmg > 0 && myEval - oppEval < 0) ? "opp" : "none";
-        console.log("dmg before mult: " + dmg + " winner: " + winner);
-        const dmgBeforeMult = Math.round(dmg);
-        if (winner === "me"){
-          dmg = Math.round(dmg * gameRoomRef.current!.host_mult);
-        } else if (winner === "opp"){
-          dmg = Math.round(dmg * gameRoomRef.current!.guest_mult);
-        }
-        console.log("dmg after mult: " + dmg);
-        const hostDamage = isHost ? (winner === "me" ? 0 : dmg) : (winner === "me" ? dmg : 0);
-        const guestDamage = isHost ? (winner === "me" ? dmg : 0) : (winner === "me" ? 0 : dmg);
-        await waitUntil(() => {
+        
+        
+        /*await waitUntil(() => {
           return multiPVRef.current !== "";
         });
-        setMultiPV("");
-        const newHostHealth = Math.max(0, (gameRoomRef.current?.host_health ?? 1000) - Math.round(Math.abs(hostDamage)));
-        const newGuestHealth = Math.max(0, (gameRoomRef.current?.guest_health ?? 1000) - Math.round(Math.abs(guestDamage)));
-        if (winner === "me"){
-          await supabase
-            .from("hp_game_rooms")
-            .update({ 
-              host_mult: gameRoomRef.current!.host_mult + 0.5, 
-              display_dmg: dmgBeforeMult, 
-              display_dmg_after: dmg, 
-              dmg_taker: "guest", 
-              host_eval: myEval, 
-              guest_eval: oppEval,
-              host_health: newHostHealth,
-              guest_health: newGuestHealth,
-              round_status: "results",
-              multi_pv: multiPVRef.current
-             })
-            .eq("id", currentRoom.id);
-        }else if (winner === "opp"){
-          await supabase
-            .from("hp_game_rooms")
-            .update({ 
-              guest_mult: gameRoomRef.current!.guest_mult + 0.5,
-              display_dmg: dmgBeforeMult, 
-              display_dmg_after: dmg, 
-              dmg_taker: "host",
-              host_eval: myEval, 
-              guest_eval: oppEval,
-              host_health: newHostHealth,
-              guest_health: newGuestHealth,
-              round_status: "results",
-              multi_pv: multiPVRef.current
-            })
-            .eq("id", currentRoom.id);
-        }else{
-          await supabase
-            .from("hp_game_rooms")
-            .update({ 
-              host_mult: gameRoomRef.current!.host_mult + 0.25,
-              guest_mult: gameRoomRef.current!.guest_mult + 0.25,
-              display_dmg: 0,
-              display_dmg_after: 0,
-              dmg_taker: "none",
-              host_eval: myEval, 
-              guest_eval: oppEval,
-              host_health: newHostHealth,
-              guest_health: newGuestHealth,
-              round_status: "results",
-              multi_pv: multiPVRef.current
-             })
-            .eq("id", currentRoom.id);
-        }
-
+        setMultiPV("");*/
       }else{
-        // guest: wait for evals to appear
-        await waitUntil(() => {
-          const r = gameRoomRef.current;
-          if (!r) return false;
-          oppEval = r.host_eval;
-          return !!oppEval && oppEval !== 10000;
-        });
-        await waitUntil(() => {
-          const r = gameRoomRef.current;
-          if (!r) return false;
-          myEval = r.guest_eval;
-          return !!myEval && myEval !== 10000;
-        });
-        console.log("my eval:", myEval, "opponent eval:", oppEval);
-        setMyWin(Math.round(1000 * getWinProbability(myEval)) / 10);
-        setOppWin(Math.round(1000 * getWinProbability(oppEval)) / 10);
+        
       }
 
       // Both players wait for health update
