@@ -931,21 +931,12 @@ function App() {
       setResultPhase(0);
 
       const newGame = new Chess(fen);
-      if (fen.includes('w')) {
-        const square = newGame.findPiece({ type: 'k', color: 'w' });
-        setHPSquares({
-          [square[0]]: {
-            backgroundColor: 'rgba(255,0,0,0.2)'
-          }
-        });
-      }else{
-        const square =newGame.findPiece({ type: 'k', color: 'b' });
-        setHPSquares({
-          [square[0]]: {
-            backgroundColor: 'rgba(255,0,0,0.2)'
-          }
-        });
-      }
+      const square = fen.includes('w') ? newGame.findPiece({ type: 'k', color: 'w' }) : newGame.findPiece({ type: 'k', color: 'b' });
+      setHPSquares({
+        [square[0]]: {
+          backgroundColor: 'rgba(255,0,0,0.2)'
+        }
+      });
       setHPArrows([]);
       chessGameRef.current = newGame;
       setHPPosition(newGame.fen());
@@ -1263,7 +1254,7 @@ function App() {
     gameLoopRef.current = false;
   }
 
-  async function startClassicGameLoop() {
+  async function startVCGameLoop() {
     let daFens = [""];
     if (isHost) {
       daFens = await getFENsForOpening("None");
@@ -1280,103 +1271,128 @@ function App() {
         console.log("breaking because winner is " + currentRoom.turn);
         break;
       }
-
-      // Reset round submission tracking
       myMoveSubmittedRef.current = false;
       myMoveRef.current = "";
-      opponentMoveRef.current = "";
-
+      //opponentMoveRef.current = "";
       if (isHost) {
-        // call function to find position near eval and set 
-        console.log(fens.length + " " + daFens.length);
-        let fen = fens[Math.floor(Math.random() * fens.length)];
-        if(fens.length === 0) fen = daFens[Math.floor(Math.random() * daFens.length)];
-        const roundStatus = gameRoomRef.current!.round_status == "playinghost" || gameRoomRef.current!.round_status == null ? "playingguest" : "playinghost";
+        let foundPos = getPosNearEval(ClassicGameRoom.current_eval, fens, 800, false, false, "VC"); // pos becomes chessgame.fen
+        // handle foundPos is false or if found mate
+        /* setVCPosition(chessGame.fen());
+        highlightKingSquare(chessGame, "big");
+        setOldEval(newevalB);
+        const difference = evalA - newevalB;
+        setDif(difference);
+        setBPosHistory(prev => [...prev, chessGame.fen()]);
+        shortAlerts(newFens, "");*/
+        
+        const turn = VCGameRoomRef.current!.turn == "host" || VCGameRoomRef.current!.turn == null ? "guest" : "host";
         await supabase // guest goes first
           .from("classic_game_rooms")
-          .update({ current_fen: fen, round_status: roundStatus, host_move: "", guest_move: "" })
-          .eq("id", gameRoomRef.current!.id)
+          .update({ current_fen: foundPos, turn: turn })
+          .eq("id", VCGameRoomRef.current!.id)
       }
       console.log("done");
 
       // Wait for fen to be synced
-      await waitUntil(() => !!gameRoomRef.current?.current_fen && gameRoomRef.current?.round_status === "playing");
+      await waitUntil(() => !!VCGameRoomRef.current?.current_fen);
       setDisplayEval("");
-      const fen = gameRoomRef.current!.current_fen;
-      setResultPhase(0);
+      const fen = VCGameRoomRef.current!.current_fen;
+      const isMyTurn = VCGameRoomRef.current!.turn === "host" ? isHost ? true : false : isHost ? false : true;
 
-      const newGame = new Chess(fen);
-      if (fen.includes('w')) {
-        const square = newGame.findPiece({ type: 'k', color: 'w' });
-        setHPSquares({
-          [square[0]]: {
+      if (isMyTurn) { 
+        /*setOldEval(newevalB);
+        const difference = evalA - newevalB;
+        setDif(difference);
+        setBPosHistory(prev => [...prev, fen]);*/
+
+        // set big board to fen 
+        setVCBigPosition(fen);
+        const chessGame = chessGameRef.current;
+        if (!chessGame) {
+          console.log("no chessgame"); 
+          return false;
+        }
+        highlightKingSquare(chessGame, "vc");
+        shortAlerts(fen, "");
+        // set small board to prev fen after prev move
+        // highlight their move
+        // user played move
+        setSmallOverHead(VCGameRoomRef.current!.prev_move);
+        // clear eval
+        setBigOverHead("");
+        // wait for my move
+        await waitUntil(() => myMoveSubmittedRef.current);
+        setVCBigSquares(prev => {
+          const newSquareStyles = {
+            ...prev
+          };
+          newSquareStyles[myMoveRef.current.substring(0, 2)] = {
             backgroundColor: 'rgba(255,0,0,0.2)'
-          }
-        });
-      }else{
-        const square =newGame.findPiece({ type: 'k', color: 'b' });
-        setHPSquares({
-          [square[0]]: {
+          };
+          newSquareStyles[myMoveRef.current.substring(2, 4)] = {
             backgroundColor: 'rgba(255,0,0,0.2)'
-          }
+          };
+          return newSquareStyles;
         });
+        setVCBigArrows(prev => 
+          [...prev, {startSquare: myMoveRef.current.substring(0, 2) as Square,
+            endSquare: myMoveRef.current.substring(2, 4) as Square,
+            color: 'rgba(255,0,0,0.2)',
+          }]
+        );
+        // Sync my move to Supabase
+        const myMoveField = isHost ? "host_move" : "guest_move";
+        await supabase
+          .from("classic_game_rooms")
+          .update({ [myMoveField]: myMoveRef.current })
+          .eq("id", currentRoom.id);
+        // evaluate my move
+        
+        // update supabase and turn
+        /*
+        // wait until not my turn
+        if (isHost) {
+          await waitUntil(() => {
+            const r = VCGameRoomRef.current; if (!r) return false;
+            const oppTurn = r.turn == "guest";
+            return !!oppTurn;
+          });
+        } else {
+          await waitUntil(() => {
+            const r = VCGameRoomRef.current; if (!r) return false;
+            const oppTurn = r.turn == "host";
+            return !!oppTurn;
+          });
+        }*/
+      } else { 
+        // set small board to fen 
+        setVCPosition(fen);
+        // display user's turn
+        setSmallOverHead(null);
+        // show analysis?
+        // show change in eval
+        setBigOverHead();
+        // wait until my turn
+        if (isHost) {
+          await waitUntil(() => {
+            const r = VCGameRoomRef.current; if (!r) return false;
+            const myTurn = r.turn == "host";
+            return !!myTurn;
+          });
+        } else {
+          await waitUntil(() => {
+            const r = VCGameRoomRef.current; if (!r) return false;
+            const myTurn = r.turn == "guest";
+            return !!myTurn;
+          });
+        }
       }
-      setHPArrows([]);
-      chessGameRef.current = newGame;
-      setHPPosition(newGame.fen());
-      setOldFen(newGame.fen());
 
-      // Wait 5 seconds before starting clock
-      await new Promise(resolve => setTimeout(resolve, 5000));
-      startMyClock();
-
-      // Wait until this player has made their move
-      await waitUntil(() => myMoveSubmittedRef.current);
-      stopMyClock();
-      setHPSquares(prev => {
-        const newSquareStyles = {
-          ...prev
-        };
-        newSquareStyles[myMoveRef.current.substring(0, 2)] = {
-          backgroundColor: 'rgba(255,0,0,0.2)'
-        };
-        newSquareStyles[myMoveRef.current.substring(2, 4)] = {
-          backgroundColor: 'rgba(255,0,0,0.2)'
-        };
-        return newSquareStyles;
-      });
-
-      setHPArrows(prev => 
-        [...prev, {startSquare: myMoveRef.current.substring(0, 2) as Square,
-          endSquare: myMoveRef.current.substring(2, 4) as Square,
-          color: 'rgba(255,0,0,0.2)',
-        }]
-      )
-
-      // Sync my move to Supabase
-      const myMoveField = isHost ? "host_move" : "guest_move";
-      await supabase
-        .from("hp_game_rooms")
-        .update({ [myMoveField]: myMoveRef.current })
-        .eq("id", currentRoom.id);
-
-      // Wait for opponent's move to appear in Supabase
-      await waitUntil(() => {
-        const r = gameRoomRef.current;
-        if (!r) return false;
-        const opponentMove = isHost ? r.guest_move : r.host_move;
-        console.log(opponentMove);
-        return !!opponentMove && opponentMove !== "";
-      });
-
-
-      let myEval = 10000;
-      let oppEval = 10000;
       if(isHost){
+        let myEvalDif = 10000;
         const chessGame = chessGameRef.current;
         chessGame.load(gameRoomRef.current!.current_fen);
-        console.log("chessfen" + chessGame.fen() + " hostmove" + gameRoomRef.current!.host_move + " backupmove " + myMoveRef.current);
-        const usedMove = gameRoomRef.current!.host_move !== "" ? gameRoomRef.current!.host_move : myMoveRef.current;
+        const usedMove = myMoveRef.current;
         console.log(usedMove);
         try{
           chessGame.move({
@@ -1626,7 +1642,7 @@ function App() {
     if (roomStatus !== "active" || (!HPGameRoom && !ClassicGameRoom)) return;
     if (ClassicGameRoom) {
       setupPresence(ClassicGameRoom.id);
-      startClassicGameLoop();
+      startVCGameLoop();
     } else if (HPGameRoom) {
       setupPresence(HPGameRoom.id);
       startGameLoop();
@@ -1950,6 +1966,12 @@ function App() {
           backgroundColor: 'rgba(255,0,0,0.2)'
         }
       });
+    }else if(type === "vc"){
+      setVCSquares({
+        [cSquare]: {
+          backgroundColor: 'rgba(255,0,0,0.2)'
+        }
+      });
     }
   }
 
@@ -1967,9 +1989,10 @@ function App() {
 
   const [HPArrows, setHPArrows] = useState<Arrow[]>([]); // HP is versus HP
   const [HPSquares, setHPSquares] = useState<Record<string, React.CSSProperties>>({});
-
   const [VCArrows, setVCArrows] = useState<Arrow[]>([]); // VC is versus classic
   const [VCSquares, setVCSquares] = useState<Record<string, React.CSSProperties>>({});
+  const [VCBigArrows, setVCBigArrows] = useState<Arrow[]>([]);
+  const [VCBigSquares, setVCBigSquares] = useState<Record<string, React.CSSProperties>>({});
 
   useEffect(() => {
     //console.log("UPDATE");
@@ -4618,11 +4641,6 @@ function App() {
     }
     if (attempts == maxAttempts) {
       console.log("Failure");
-      /*if(evalA > 0){
-        triggerEnd("You win! Final stats: Accuracy: " + displayAccuracy/10 + ", Moves played: " + (movesplayed + 1) + ", Highest Streak: " + (highestStreak) + ", Brilliant Moves Played: " + (disbrilcounter) + ", Best Moves Played: " + (disbmcounter)  + ", Starting Eval: " + startingEval + ", Final Eval: " + evalA, displayAccuracy/10, "Win", gameOpening);
-      }else{
-        triggerEnd("Game over! Final stats: Accuracy: " + displayAccuracy/10 + ", Moves played: " + (movesplayed + 1) + ", Highest Streak: " + (highestStreak) + ", Brilliant Moves Played: " + (disbrilcounter) + ", Best Moves Played: " + (disbmcounter)  + ", Starting Eval: " + startingEval + ", Final Eval: " + evalA, displayAccuracy/10, "Loss", gameOpening);
-      }*/
       return false;
     } else {
       if (type != "VC") {
@@ -4634,7 +4652,7 @@ function App() {
         setDif(difference);
         setBPosHistory(prev => [...prev, newFens]);
         shortAlerts(newFens, "");
-      }
+      } else { chessGame.load(newFens); }
       return true;
     }
   }
@@ -5362,7 +5380,7 @@ function App() {
     darkSquareStyle: isPinkMode? { backgroundColor: '#ff66b3'} : { backgroundColor: '#b58863'},
   };
 
-  const versusCBoardOptions = {
+  const VCBoardOptions = {
     arrows: VCArrows,
     onPieceDrop: onPieceDrop,
     onSquareClick: HPOnSquareClick,
@@ -5372,12 +5390,12 @@ function App() {
     darkSquareStyle: isPinkMode? { backgroundColor: '#ff66b3'} : { backgroundColor: '#b58863'},
   };
 
-  const versusCBigBoardOptions = {
-    arrows: VCArrows,
+  const VCBigBoardOptions = {
+    arrows: VCBigArrows,
     onPieceDrop: onPieceDrop,
     onSquareClick: HPOnSquareClick,
     position: VCBigPosition,
-    squareStyles: VCSquares,
+    squareStyles: VCBigSquares,
     //id: 'board2',
     darkSquareStyle: isPinkMode? { backgroundColor: '#ff66b3'} : { backgroundColor: '#b58863'},
   };
@@ -5961,12 +5979,12 @@ function App() {
                   <div className="boards">
                     <div id ="board1">
                     <Chessboard
-                      options={versusCBoardOptions}
+                      options={VCBoardOptions}
                     />
                     </div>
                     <div id ="board2">
                     <Chessboard
-                      options={versusCBigBoardOptions} // fix
+                      options={VCBigBoardOptions} // fix
                     />
                     </div>
                   </div>
