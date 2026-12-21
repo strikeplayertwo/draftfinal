@@ -84,7 +84,11 @@ type ClassicGameRoom = {
   sudden_death_phase: number; //0 = no 1 = first 2 = second
   //sudden_death_leader: string; instead of this just use current eval
   strikes: number;
-  //winner: string; instead of this just have turn be whost or wguest
+  moves: number;
+  sudden_death_eval: number;
+  host_best_eval: number;
+  guest_best_eval: number; // Math.abs() it
+  winner: string; // instead of this just have turn be whost or wguest?
 };
 
 type HPGameRoom = {
@@ -1322,14 +1326,6 @@ function App() {
           }]
         );*/
         // evaluate my move
-
-        // find new pos near updated eval
-        // Sync my move to Supabase
-        await supabase
-          .from("classic_game_rooms")
-          .update({ "prev_move": myMoveRef.current })
-          .eq("id", currentRoom.id);
-
         let lastEval = VCGameRoomRef.current!.current_eval;
         chessGame.load(fen);
         const myMove = myMoveRef.current;
@@ -1389,6 +1385,27 @@ function App() {
         let ourEvalDif = Math.min(ourEval - bestEval, 0) // don't allow brilliants to raise eval
         let newEval = isHost ? lastEval + ourEvalDif : lastEval - ourEvalDif;
 
+        // Update turn, current_fen, prev_fen, prev_move, current_eval
+        // update sudden_death_phase (if applicable), strikes (if applicable), status (if applicable)
+        let newSuddenDeath = VCGameRoomRef.current!.sudden_death_phase, newStrikes = VCGameRoomRef.current!.strikes, newStatus = VCGameRoomRef.current!.status, hostBestEval = VCGameRoomRef.current!.host_best_eval, guestBestEval = VCGameRoomRef.current!.guest_best_eval, winner = null;
+        if (newSuddenDeath == 0) {
+          if (VCGameRoomRef.current!.moves == 29 || Math.abs(newEval) >= 700) {
+            newSuddenDeath = 1;
+          }
+        } else if (newSuddenDeath == 1 && newStrikes == 3) {
+          newSuddenDeath = 2; newStrikes = 0;
+          newEval = VCGameRoomRef.current!.sudden_death_eval * -1;
+        } else if (newSuddenDeath == 2 && newStrikes == 1) { // game over - compare highest eval and change newStatus
+          if (hostBestEval > guestBestEval) {
+            newStatus = "finished"; winner = "host"; 
+          } else if (hostBestEval < guestBestEval) {
+            newStatus = "finished"; winner = "guest"; 
+          } else { // tie
+            newStatus = "finished"; winner = "none"; 
+          }
+        }
+
+        // find new pos near updated eval
         let foundPos = getPosNearEval(newEval, fens, 800, false, false, "VC"); // pos becomes chessgame.fen
         // handle foundPos is false or if found mate
         /* setVCPosition(chessGame.fen());
@@ -1399,16 +1416,12 @@ function App() {
         setBPosHistory(prev => [...prev, chessGame.fen()]);
         shortAlerts(newFens, "");*/
 
-        // Update turn, current_fen, prev_fen, prev_move, current_eval
         const turn = VCGameRoomRef.current!.turn == "host" || VCGameRoomRef.current!.turn == null ? "guest" : "host";
         await supabase // guest goes first
           .from("classic_game_rooms")
-          .update({ current_fen: foundPos, turn: turn, prev_fen: fen, prev_move: myMove, current_eval: newEval })
+          .update({current_fen: foundPos, turn: turn, prev_fen: fen, prev_move: myMove, current_eval: newEval, moves: VCGameRoomRef.current!.moves + 1, sudden_death_phase: newSuddenDeath, strikes: newStrikes, status: newStatus, winner: winner })
           .eq("id", VCGameRoomRef.current!.id)
         
-        // update sudden_death_phase (if applicable), strikes (if applicable), status (if applicable)
-
-        /*
         // wait until not my turn
         if (isHost) {
           await waitUntil(() => {
@@ -1422,7 +1435,7 @@ function App() {
             const oppTurn = r.turn == "host";
             return !!oppTurn;
           });
-        }*/
+        }
       } else { 
         // set small board to fen 
         setVCPosition(fen);
@@ -1447,108 +1460,12 @@ function App() {
         }
       }
 
-      if(isHost){
-        
-        
-        /*await waitUntil(() => {
-          return multiPVRef.current !== "";
-        });
-        setMultiPV("");*/
-      }else{
-        
-      }
+      // await new Promise(resolve => setTimeout(resolve, 1000)); //wait for new round
 
-      // Both players wait for health update
-      console.log("trying to wait for results " + gameRoomRef.current);
-      if (isHost) { // no idea what this does, just seeing if this fixes bug
-        await waitUntil(() => gameRoomRef.current!.round_status === "results");
-      } else {
-        await waitUntil(() => gameRoomRef.current?.round_status === "results");
-      }
-      console.log("NOW RESULTS");
-
-      /*setShowEffex(winner === "me" ? `✅ +${dmg} damage!` : `❌ -${dmg} HP`);
-      stopEffex();*/
-      const oppMove = isHost ? gameRoomRef.current!.guest_move : gameRoomRef.current!.host_move
-      console.log("multipv is " + gameRoomRef.current!.multi_pv);
-      setDisplayEval(gameRoomRef.current!.multi_pv);
-      setHPSquares(prev => {
-        const newSquareStyles = {
-          ...prev
-        };
-        newSquareStyles[oppMove.substring(0, 2)] = {
-          backgroundColor: 'rgba(255,0,0,0.2)'
-        };
-        newSquareStyles[oppMove.substring(2, 4)] = {
-          backgroundColor: 'rgba(255,0,0,0.2)'
-        };
-        return newSquareStyles;
-      });
-      const bestMove = gameRoomRef.current!.multi_pv.split(" ")[1];
-      console.log("bestmove " + bestMove);
-      //console.log("my eval " + myEvalRef.current + " opp " + opponentEvalRef.current);
-      if (bestMove === myMoveRef.current || bestMove === oppMove) {
-        if (myEval > oppEval) { //my green arrow, opponent's red arrow
-          setHPArrows([
-            {startSquare: myMoveRef.current.substring(0, 2) as Square,
-            endSquare: myMoveRef.current.substring(2, 4) as Square,
-            color: 'rgb(0,255,55)',
-            },{
-              startSquare: oppMove.substring(0, 2) as Square,
-            endSquare: oppMove.substring(2, 4) as Square,
-            color: 'rgba(255,0,0,0.2)',
-            }
-          ])
-        } else if (myEval < oppEval){ //my red arrow, opponent's green arrow
-          setHPArrows(prev => 
-            [...prev, {startSquare: oppMove.substring(0, 2) as Square,
-            endSquare: oppMove.substring(2, 4) as Square,
-            color: 'rgb(0,255,55)',
-          }]
-        )
-        } else { //one or two green arrows
-          if (myMoveRef.current == oppMove) {
-            setHPArrows([
-              {startSquare: myMoveRef.current.substring(0, 2) as Square,
-              endSquare: myMoveRef.current.substring(2, 4) as Square,
-              color: 'rgb(0,255,55)',
-              }
-            ])
-          } else {
-            setHPArrows([
-              {startSquare: myMoveRef.current.substring(0, 2) as Square,
-              endSquare: myMoveRef.current.substring(2, 4) as Square,
-              color: 'rgb(0,255,55)',
-              },{
-                startSquare: oppMove.substring(0, 2) as Square,
-              endSquare: oppMove.substring(2, 4) as Square,
-              color: 'rgb(0,255,55)',
-              }
-            ])
-          }
-        }
-      } else { //green arrow, one or two red arrows
-        setHPArrows(prev => 
-          [...prev, {startSquare: bestMove.substring(0, 2) as Square,
-          endSquare: bestMove.substring(2, 4) as Square,
-          color: 'rgb(0,255,55)',
-          }]
-        )
-        if (myMoveRef.current != oppMove) {
-          setHPArrows(prev => 
-            [...prev, {startSquare: oppMove.substring(0, 2) as Square,
-            endSquare: oppMove.substring(2, 4) as Square,
-            color: 'rgba(255,0,0,0.2)',
-            }]
-          )
-        }   
-      }
-
-      await new Promise(resolve => setTimeout(resolve, 10000)); //wait for new round
-
-      // Check if game over
-      const latest = gameRoomRef.current;
-      if ((latest?.host_health ?? 1000) <= 0 || (latest?.guest_health ?? 1000) <= 0) {
+      /*
+      // Check if game over 3 host wins 4 guest wins
+      const latest = VCGameRoomRef.current;
+      if (latest?.sudden_death_phase == 3 || latest?.sudden_death_phase == 4) {
         if (isHost) {
           await supabase
             .from("hp_game_rooms")
@@ -1557,6 +1474,7 @@ function App() {
         }
         break;
       }
+      */
     }
 
     gameLoopRef.current = false;
