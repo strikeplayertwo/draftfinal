@@ -761,9 +761,9 @@ function App() {
       menuScreen: "versusCMenu",
       joinScreen: "versusC",
       activeScreen: "versusC",
-      onUpdate: (room: any) => {
+      /*onUpdate: (room: any) => {
         if (room.current_fen !== null) setVCBigPosition(room.current_fen);
-      },
+      },*/
     },
   } as const;
 
@@ -1409,7 +1409,7 @@ function App() {
         // Update turn, current_fen, prev_fen, prev_move, current_eval
         // update sudden_death_phase (if applicable), strikes (if applicable), status (if applicable)
         let newSuddenDeath = VCGameRoomRef.current!.sudden_death_phase, newStrikes = VCGameRoomRef.current!.strikes, newStatus = VCGameRoomRef.current!.status, winner = null, newSuddenDeathEval = VCGameRoomRef.current!.sudden_death_eval;
-        let newGuestEval = Math.min(0, newEval), newHostEval = Math.max(0, newEval);
+        let newGuestEval = Math.min(VCGameRoomRef.current!.guest_best_eval, newEval), newHostEval = Math.max(VCGameRoomRef.current!.host_best_eval, newEval);
         if (newSuddenDeath == 0) {
           if (VCGameRoomRef.current!.moves == 29 || Math.abs(newEval) >= 700) {
             newSuddenDeath = 1;
@@ -1430,7 +1430,9 @@ function App() {
 
         // find new pos near updated eval
         console.log("fens " + fens.length + " daFens " + daFens.length);
-        let foundPos = getPosNearEval(newEval, daFens, 800, false, false, "VC"); // pos becomes chessgame.fen
+        let foundPos = await getPosNearEval(newEval, daFens, 800, false, false, "VC"); // pos becomes chessgame.fen
+        const newPos = chessGame.fen();
+        console.log(foundPos + " pos: " + newPos);
         // handle foundPos is false or if found mate
         /* setVCPosition(chessGame.fen());
         highlightKingSquare(chessGame, "big");
@@ -1443,7 +1445,7 @@ function App() {
         const turn = VCGameRoomRef.current!.turn == "host" || VCGameRoomRef.current!.turn == null ? "guest" : "host";
         await supabase // guest goes first
           .from("classic_game_rooms")
-          .update({current_fen: foundPos, turn: turn, prev_fen: fen, prev_move: myMove, current_eval: newEval, moves: VCGameRoomRef.current!.moves + 1, sudden_death_phase: newSuddenDeath, strikes: newStrikes, status: newStatus, winner: winner, sudden_death_eval: newSuddenDeathEval, host_best_eval: newHostEval, guest_best_eval: newGuestEval })
+          .update({current_fen: newPos, turn: turn, prev_fen: fen, prev_move: myMove, current_eval: newEval, moves: VCGameRoomRef.current!.moves + 1, sudden_death_phase: newSuddenDeath, strikes: newStrikes, status: newStatus, winner: winner, sudden_death_eval: newSuddenDeathEval, host_best_eval: newHostEval, guest_best_eval: newGuestEval })
           .eq("id", VCGameRoomRef.current!.id)
         
         // wait until not my turn
@@ -1592,7 +1594,7 @@ function App() {
             console.log("INACTIVE: " + updated.status);
           }
 
-          config.onUpdate(updated);
+          //config.onUpdate(updated);
         }
       )
       .subscribe((status) => {
@@ -4228,7 +4230,7 @@ function App() {
     if(posType === "choose random"){
       setReqMove("none");
       setIsChallenge("");
-      let foundPos = getPosNearEval(evalA, fens, 400, stake>=3, true, "chooseFen");
+      let foundPos = getPosNearEval(evalA, fens, 400, stake>=3, true, "chooseFen"); // fix - need an await?
       if (!foundPos) {
         if(evalA > 0){
           triggerEnd("You win! Final stats: Accuracy: " + displayAccuracy/10 + ", Moves played: " + (movesplayed + 1) + ", Highest Streak: " + (highestStreak) + ", Brilliant Moves Played: " + (disbrilcounter) + ", Best Moves Played: " + (disbmcounter)  + ", Starting Eval: " + startingEval + ", Final Eval: " + evalA, displayAccuracy/10, "Win", gameOpening);
