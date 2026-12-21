@@ -1259,18 +1259,36 @@ function App() {
   }
 
   async function startVCGameLoop() {
-    let daFens = [""];
-    if (isHost) {
-      daFens = await getFENsForOpening("None");
+    //let daFens = [""];
+    //if (isHost) {
+      let daFens = await getFENsForOpening("None");
       setFens(daFens);
-    }
-    if (gameLoopRef.current) return;
+    //}
+    if (gameLoopRef.current) { console.log("already gameLoop"); return; }
     gameLoopRef.current = true;
 
+    if (isHost) {
+      console.log("getting first fen as host");
+      let firstFen = "";
+      let attempts = 0;
+      while (attempts < Math.min(daFens.length * 3, 100)) {
+        const newFen = daFens[Math.floor(Math.random() * daFens.length)];
+        if (!newFen) { attempts++; continue; }
+        const evalB = await workerA.getEval(newFen, 10);
+        if (evalB == 0) { firstFen = newFen; break; }
+        attempts++;
+      } // fix what if firstFen not found
+      await supabase
+        .from("classic_game_rooms")
+        .update({current_fen: firstFen })
+        .eq("id", VCGameRoomRef.current!.id)
+      chessGameRef.current = new Chess(firstFen);
+    }
+
     while (gameLoopRef.current) {
-      if (!ClassicGameRoom) break;
+      if (!ClassicGameRoom) { console.log("not classic"); break; }
       const currentRoom = VCGameRoomRef.current ?? ClassicGameRoom;
-      if (!currentRoom) break;
+      if (!currentRoom) { console.log("not currentRoom"); break; }
       if (currentRoom.status === "finished") {
         console.log("breaking because winner is " + currentRoom.turn);
         break;
@@ -1279,10 +1297,12 @@ function App() {
       myMoveRef.current = "";
 
       // Wait for fen to be synced
+      console.log("waiting for current fen");
       await waitUntil(() => !!VCGameRoomRef.current?.current_fen);
       setDisplayEval("");
       const fen = VCGameRoomRef.current!.current_fen;
       const isMyTurn = VCGameRoomRef.current!.turn === "host" ? isHost ? true : false : isHost ? false : true;
+      console.log("found current fen, isMyTurn: " + isMyTurn);
 
       if (isMyTurn) { 
         /*setOldEval(newevalB);
@@ -1292,9 +1312,10 @@ function App() {
 
         // set big board to fen 
         setVCBigPosition(fen);
-        const chessGame = chessGameRef.current;
+        chessGameRef.current = new Chess(VCGameRoomRef.current!.current_fen);
+        const chessGame = chessGameRef.current /*|| new Chess(VCGameRoomRef.current!.current_fen)*/;
         if (!chessGame) {
-          console.log("no chessgame"); 
+          console.log("no chessgame " + VCGameRoomRef.current!.current_fen); 
           return false;
         }
         highlightKingSquare(chessGame, "vc");
@@ -1302,9 +1323,9 @@ function App() {
         // set small board to prev fen after prev move
         // highlight their move
         // user played move
-        setSmallOverHead(VCGameRoomRef.current!.prev_move);
+        //setSmallOverHead(VCGameRoomRef.current!.prev_move);
         // clear eval
-        setBigOverHead("");
+        //setBigOverHead("");
         // wait for my move
         await waitUntil(() => myMoveSubmittedRef.current);
         /*setVCBigSquares(prev => {
@@ -1387,18 +1408,20 @@ function App() {
 
         // Update turn, current_fen, prev_fen, prev_move, current_eval
         // update sudden_death_phase (if applicable), strikes (if applicable), status (if applicable)
-        let newSuddenDeath = VCGameRoomRef.current!.sudden_death_phase, newStrikes = VCGameRoomRef.current!.strikes, newStatus = VCGameRoomRef.current!.status, hostBestEval = VCGameRoomRef.current!.host_best_eval, guestBestEval = VCGameRoomRef.current!.guest_best_eval, winner = null;
+        let newSuddenDeath = VCGameRoomRef.current!.sudden_death_phase, newStrikes = VCGameRoomRef.current!.strikes, newStatus = VCGameRoomRef.current!.status, winner = null, newSuddenDeathEval = VCGameRoomRef.current!.sudden_death_eval;
+        let newGuestEval = Math.min(0, newEval), newHostEval = Math.max(0, newEval);
         if (newSuddenDeath == 0) {
           if (VCGameRoomRef.current!.moves == 29 || Math.abs(newEval) >= 700) {
             newSuddenDeath = 1;
+            newSuddenDeathEval = newEval;
           }
         } else if (newSuddenDeath == 1 && newStrikes == 3) {
           newSuddenDeath = 2; newStrikes = 0;
           newEval = VCGameRoomRef.current!.sudden_death_eval * -1;
         } else if (newSuddenDeath == 2 && newStrikes == 1) { // game over - compare highest eval and change newStatus
-          if (hostBestEval > guestBestEval) {
+          if (newHostEval > Math.abs(newGuestEval)) {
             newStatus = "finished"; winner = "host"; 
-          } else if (hostBestEval < guestBestEval) {
+          } else if (newHostEval < Math.abs(newGuestEval)) {
             newStatus = "finished"; winner = "guest"; 
           } else { // tie
             newStatus = "finished"; winner = "none"; 
@@ -1406,7 +1429,8 @@ function App() {
         }
 
         // find new pos near updated eval
-        let foundPos = getPosNearEval(newEval, fens, 800, false, false, "VC"); // pos becomes chessgame.fen
+        console.log("fens " + fens.length + " daFens " + daFens.length);
+        let foundPos = getPosNearEval(newEval, daFens, 800, false, false, "VC"); // pos becomes chessgame.fen
         // handle foundPos is false or if found mate
         /* setVCPosition(chessGame.fen());
         highlightKingSquare(chessGame, "big");
@@ -1419,7 +1443,7 @@ function App() {
         const turn = VCGameRoomRef.current!.turn == "host" || VCGameRoomRef.current!.turn == null ? "guest" : "host";
         await supabase // guest goes first
           .from("classic_game_rooms")
-          .update({current_fen: foundPos, turn: turn, prev_fen: fen, prev_move: myMove, current_eval: newEval, moves: VCGameRoomRef.current!.moves + 1, sudden_death_phase: newSuddenDeath, strikes: newStrikes, status: newStatus, winner: winner })
+          .update({current_fen: foundPos, turn: turn, prev_fen: fen, prev_move: myMove, current_eval: newEval, moves: VCGameRoomRef.current!.moves + 1, sudden_death_phase: newSuddenDeath, strikes: newStrikes, status: newStatus, winner: winner, sudden_death_eval: newSuddenDeathEval, host_best_eval: newHostEval, guest_best_eval: newGuestEval })
           .eq("id", VCGameRoomRef.current!.id)
         
         // wait until not my turn
@@ -1440,10 +1464,10 @@ function App() {
         // set small board to fen 
         setVCPosition(fen);
         // display user's turn
-        setSmallOverHead(null);
+        //setSmallOverHead(null);
         // show analysis?
         // show change in eval
-        setBigOverHead();
+        //setBigOverHead();
         // wait until my turn
         if (isHost) {
           await waitUntil(() => {
@@ -1974,19 +1998,24 @@ function App() {
   }, [HPGameRoom?.current_fen])
 
   useEffect(() => {
+    console.log("nonePV Getting?");
     beginPositionRef.current = beginPosition;
+    let position = beginPosition;
+    if (screen == "versusC") {
+      position = VCBigPosition;
+    }
     console.log("BEGINUPDATE");
     setNonePV("");
     setStockEval(undefined);
     const startIt = async () => {
       console.log("NONEPV STARTING");
       try {
-        console.log("NONEPV 1 " + beginPosition);
+        console.log("NONEPV 1 " + position);
         const depth = 18;
-        const bestLine = await workerA.getBestLine(beginPosition, depth);
+        const bestLine = await workerA.getBestLine(position, depth);
         setNonePV(bestLine?.pv);
-        console.log("NONEPV 2 " + beginPosition);
-        const stockGame = new Chess(beginPosition);
+        console.log("NONEPV 2 " + position);
+        const stockGame = new Chess(position);
         try{
           const stockMove = bestLine?.pv.split(" ")?.[0];
           console.log("NONEPV 3 " + bestLine?.pv);
@@ -2002,11 +2031,11 @@ function App() {
         console.log("EVALERROR");
       }
     }
-    if(phase > 0){
+    if(phase > 0 || screen == "versusC"){
       console.log("STARTING");
       startIt().then(() => {console.log("EVALDONE")})
     }
-  }, [beginPosition])
+  }, [beginPosition, VCBigPosition])
 
   function handleJumpToMove(index: number) {
     const smallGame = smallGameRef.current;
@@ -4336,9 +4365,9 @@ function App() {
   async function getPosNearEval(evalA: number, fens: string[], maxAttempts: number, stake3: boolean, dealWithMate: boolean, type: string) : Promise<boolean> {
     const chessGame = chessGameRef.current;
     if (!chessGame) {
-      console.log("no chessgame"); 
+      console.log("no chessgame :("); 
       return false;
-    }
+    } else {console.log("chessgame :)");}
     let attempts = 0;
     let newFens = "";
     let newevalB = 10000;
@@ -4976,14 +5005,13 @@ function App() {
     }
   }
 
-  async function HPOnSquareClick({
+  async function HPVCOnSquareClick({
     square,
     piece
   }: SquareHandlerArgs){
     console.log("TRYING");
     const chessGame = chessGameRef.current;
-    if (!chessGame) {console.log("NO CHESSGAME"); 
-      return;}
+    if (!chessGame) {console.log("NO CHESSGAME"); return;}
     if (!moveFrom && piece){
       const hasMoveOptions = getMoveOptions(square as Square);
       if (hasMoveOptions){
@@ -5052,8 +5080,7 @@ function App() {
   }: SquareHandlerArgs){
     console.log("TRYING");
     const chessGame = chessGameRef.current;
-    if (!chessGame) {console.log("NO CHESSGAME"); 
-      return;}
+    if (!chessGame) {console.log("NO CHESSGAME"); return;}
     if (!moveFrom && piece){
       const hasMoveOptions = getMoveOptions(square as Square);
       if (hasMoveOptions){
@@ -5222,7 +5249,7 @@ function App() {
       activeOpacity: 0.5,
     },*/
     onPieceDrop: onPieceDrop,
-    onSquareClick: HPOnSquareClick,
+    onSquareClick: HPVCOnSquareClick,
     position: HPPosition,
     squareStyles: HPSquares,
     id: 'board4',
@@ -5232,7 +5259,7 @@ function App() {
   const VCBoardOptions = {
     arrows: VCArrows,
     onPieceDrop: onPieceDrop,
-    onSquareClick: HPOnSquareClick,
+    onSquareClick: HPVCOnSquareClick,
     position: VCPosition,
     squareStyles: VCSquares,
     //id: 'board5',
@@ -5242,7 +5269,7 @@ function App() {
   const VCBigBoardOptions = {
     arrows: VCBigArrows,
     onPieceDrop: onPieceDrop,
-    onSquareClick: HPOnSquareClick,
+    onSquareClick: HPVCOnSquareClick,
     position: VCBigPosition,
     squareStyles: VCBigSquares,
     //id: 'board2',
