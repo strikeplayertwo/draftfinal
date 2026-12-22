@@ -81,7 +81,7 @@ type ClassicGameRoom = {
   prev_fen: string;
   prev_move: string;
   current_eval: number; // positive host winning negative guest winning
-  sudden_death_phase: number; //0 = no 1 = first 2 = second
+  phase: number; //0 = no 1 = first 2 = second
   //sudden_death_leader: string; instead of this just use current eval
   strikes: number;
   moves: number;
@@ -442,6 +442,10 @@ function App() {
 
   //versus Classic
   const [ClassicGameRoom, setClassicGameRoom] = useState<ClassicGameRoom | null>(null);
+  const [smallOverHead, setSmallOverHead] = useState<string>("");
+  const [bigOverHead, setBigOverHead] = useState<string>("");
+  const [strikes, setStrikes] = useState<string>("");
+  const [sudden, setSudden] = useState<number>(0);
 
   const MULT_COLORS: Record<number, string> = {
     1: 'rgba(50, 0, 200, 1)', 2: 'rgb(147, 0, 200)', 3: 'rgb(197, 0, 200)', 4: 'rgb(200, 110, 0)'
@@ -1277,7 +1281,7 @@ function App() {
         const evalB = await workerA.getEval(newFen, 10);
         if (evalB == 0) { firstFen = newFen; break; }
         attempts++;
-      } // fix what if firstFen not found
+      } // fix - what if firstFen not found?
       await supabase
         .from("classic_game_rooms")
         .update({current_fen: firstFen })
@@ -1299,10 +1303,31 @@ function App() {
       // Wait for fen to be synced
       console.log("waiting for current fen");
       await waitUntil(() => !!VCGameRoomRef.current?.current_fen);
+      setEvalHistory(prev => [...prev, isHost ? VCGameRoomRef.current!.current_eval : VCGameRoomRef.current!.current_eval * -1 ]);
+      setBPosHistory(prev => [...prev, VCGameRoomRef.current!.current_fen]);
       setDisplayEval("");
       const fen = VCGameRoomRef.current!.current_fen;
       const isMyTurn = VCGameRoomRef.current!.turn === "host" ? isHost ? true : false : isHost ? false : true;
       console.log("found current fen, isMyTurn: " + isMyTurn);
+      if (VCGameRoomRef.current!.strikes == 1) {
+        setStrikes("❌✖️✖️");
+      } else if (VCGameRoomRef.current!.strikes == 2) {
+        setStrikes("❌❌✖️");
+      } else if (VCGameRoomRef.current!.strikes == 3) {
+        setStrikes("❌❌❌");
+      }
+      if (VCGameRoomRef.current!.phase == 1 && sudden == 0) {
+        console.log("SUDDEN DEATH");
+        setStrikes("✖️✖️✖️");
+        setShowEffex("SUDDEN DEATH");
+        stopEffex();
+        setSudden(1);
+      } else if (VCGameRoomRef.current!.phase == 2 && sudden == 1) {
+        setStrikes("✖️");
+        setShowEffex("STEAL!");
+        stopEffex();
+        setSudden(2);
+      }
 
       if (isMyTurn) { 
         /*setOldEval(newevalB);
@@ -1312,6 +1337,11 @@ function App() {
 
         // set big board to fen 
         setVCBigPosition(fen);
+        setVCBigArrows([]);
+        setVCBigSquares({});
+        setOldFen(fen);
+        setNonePV("");
+        nonePVRef.current = "";
         chessGameRef.current = new Chess(VCGameRoomRef.current!.current_fen);
         const chessGame = chessGameRef.current /*|| new Chess(VCGameRoomRef.current!.current_fen)*/;
         if (!chessGame) {
@@ -1320,15 +1350,37 @@ function App() {
         }
         highlightKingSquare(chessGame, "vc");
         shortAlerts(fen, "");
-        // set small board to prev fen after prev move
         // highlight their move
         // user played move
-        //setSmallOverHead(VCGameRoomRef.current!.prev_move);
+        let oppUser = isHost ? VCGameRoomRef.current!.guest_username : VCGameRoomRef.current!.host_username;
+        if (oppUser == null) oppUser = "";
+        if (VCGameRoomRef.current!.prev_move !== null) {
+          const prevMove = VCGameRoomRef.current!.prev_move
+          setSmallOverHead(oppUser + " played " + uciToSan(prevMove, VCGameRoomRef.current!.prev_fen));
+          setVCSquares(prev => {
+            const newSquareStyles = {
+              ...prev
+            };
+            newSquareStyles[prevMove.substring(0, 2)] = {
+              backgroundColor: 'rgba(255,0,0,0.2)'
+            };
+            newSquareStyles[prevMove.substring(2, 4)] = {
+              backgroundColor: 'rgba(255,0,0,0.2)'
+            };
+            return newSquareStyles;
+          });
+          setVCArrows(prev => 
+            [...prev, {startSquare: prevMove.substring(0, 2) as Square,
+              endSquare: prevMove.substring(2, 4) as Square,
+              color: 'rgba(255,0,0,0.2)',
+            }]
+          );
+        }
         // clear eval
-        //setBigOverHead("");
+        setBigOverHead("");
         // wait for my move
         await waitUntil(() => myMoveSubmittedRef.current);
-        /*setVCBigSquares(prev => {
+        setVCBigSquares(prev => {
           const newSquareStyles = {
             ...prev
           };
@@ -1345,18 +1397,20 @@ function App() {
             endSquare: myMoveRef.current.substring(2, 4) as Square,
             color: 'rgba(255,0,0,0.2)',
           }]
-        );*/
+        )
         // evaluate my move
         let lastEval = VCGameRoomRef.current!.current_eval;
         chessGame.load(fen);
         const myMove = myMoveRef.current;
-        console.log(myMove);
+        console.log("myMove: " + myMove);
+        let afterPos = "";
         try{
           chessGame.move({
             from: myMove.substring(0,2), 
             to: myMove.substring(2,4), 
             promotion: 'q'
           })
+          afterPos = chessGame.fen();
         } catch (e) {console.error(e);}
         while (nonePVRef.current === ""){
           console.log("waiting for nonePV");
@@ -1367,7 +1421,9 @@ function App() {
         const pvb = stockfishSetup;
         const stockfishMove = pvb?.split(" ")?.[0];
         const stockfishMoveSAN = uciToSan(stockfishMove, fen);
-        if(stockfishMoveSAN !== myMove){
+        console.log("stockfishMove: " + stockfishMove + " stockfishMoveSAN: " + stockfishMoveSAN);
+        if(stockfishMove !== myMove){
+          console.log(stockfishMove + " not equals " + myMove);
           console.log("GETTING EVAL" + chessGame.fen());
           ourEval = -1 * await workerC.getEval(chessGame.fen(), 20);
           if(Math.abs(ourEval) > 1000){
@@ -1393,32 +1449,52 @@ function App() {
             bestEval = -1 * daBestEval;
             stockMate = potMate;
           }
-          console.log(stockfishMove + " not equals " + myMove);
-        }else{
+          console.log(stockfishMove + " NOT equals " + myMove);
+        } else {
           while (stockEvalRef.current === undefined){
             console.log("waiting for stockEval");
             await new Promise(resolve => setTimeout(resolve, 100));
           }
           ourEval =  -1 * stockEvalRef.current;
           bestEval = ourEval;
-          console.log(stockfishMoveSAN + " equals " + myMove);
+          console.log(stockfishMove + " equals " + myMove);
         }
         let ourEvalDif = Math.min(ourEval - bestEval, 0) // don't allow brilliants to raise eval
         let newEval = isHost ? lastEval + ourEvalDif : lastEval - ourEvalDif;
+        setBColors(prev => [...prev, "rgb(0, 255, 55)"]);
 
         // Update turn, current_fen, prev_fen, prev_move, current_eval
         // update sudden_death_phase (if applicable), strikes (if applicable), status (if applicable)
-        let newSuddenDeath = VCGameRoomRef.current!.sudden_death_phase, newStrikes = VCGameRoomRef.current!.strikes, newStatus = VCGameRoomRef.current!.status, winner = null, newSuddenDeathEval = VCGameRoomRef.current!.sudden_death_eval;
+        let newSuddenDeath = VCGameRoomRef.current!.phase, newStrikes = VCGameRoomRef.current!.strikes, newStatus = VCGameRoomRef.current!.status, winner = null, newSuddenDeathEval = VCGameRoomRef.current!.sudden_death_eval;
         let newGuestEval = Math.min(VCGameRoomRef.current!.guest_best_eval, newEval), newHostEval = Math.max(VCGameRoomRef.current!.host_best_eval, newEval);
+        if (newSuddenDeath > 0 && calculateWinProbDiff(ourEval,bestEval) >= 5) {
+          newStrikes++;
+          setShowEffex("Strike❌");
+          stopEffex();
+          console.log("STRIKE!");
+          if (newStrikes == 1) {
+            setStrikes("❌✖️✖️");
+          } else if (newStrikes == 2) {
+            setStrikes("❌❌✖️");
+          } else {
+            setStrikes("❌❌❌");
+          }
+        }
         if (newSuddenDeath == 0) {
           if (VCGameRoomRef.current!.moves == 29 || Math.abs(newEval) >= 700) {
             newSuddenDeath = 1;
             newSuddenDeathEval = newEval;
+            console.log("SUDDEN DEATH");
+            setStrikes("✖️✖️✖️");
+            setShowEffex("SUDDEN DEATH");
+            stopEffex();
           }
         } else if (newSuddenDeath == 1 && newStrikes == 3) {
           newSuddenDeath = 2; newStrikes = 0;
           newEval = VCGameRoomRef.current!.sudden_death_eval * -1;
+          setStrikes("✖️");
         } else if (newSuddenDeath == 2 && newStrikes == 1) { // game over - compare highest eval and change newStatus
+          setStrikes("❌");
           if (newHostEval > Math.abs(newGuestEval)) {
             newStatus = "finished"; winner = "host"; 
           } else if (newHostEval < Math.abs(newGuestEval)) {
@@ -1430,7 +1506,9 @@ function App() {
 
         // find new pos near updated eval
         console.log("fens " + fens.length + " daFens " + daFens.length);
-        let foundPos = await getPosNearEval(newEval, daFens, 800, false, false, "VC"); // pos becomes chessgame.fen
+        let searchEval = isHost ? newEval * -1 : newEval * 1; // account for eval sign
+        if (VCGameRoomRef.current!.phase > 0) {searchEval *= 1.2;}
+        let foundPos = await getPosNearEval(searchEval, daFens, 800, false, false, "VC"); // pos becomes chessgame.fen
         const newPos = chessGame.fen();
         console.log(foundPos + " pos: " + newPos);
         // handle foundPos is false or if found mate
@@ -1445,9 +1523,12 @@ function App() {
         const turn = VCGameRoomRef.current!.turn == "host" || VCGameRoomRef.current!.turn == null ? "guest" : "host";
         await supabase // guest goes first
           .from("classic_game_rooms")
-          .update({current_fen: newPos, turn: turn, prev_fen: fen, prev_move: myMove, current_eval: newEval, moves: VCGameRoomRef.current!.moves + 1, sudden_death_phase: newSuddenDeath, strikes: newStrikes, status: newStatus, winner: winner, sudden_death_eval: newSuddenDeathEval, host_best_eval: newHostEval, guest_best_eval: newGuestEval })
+          .update({current_fen: newPos, turn: turn, prev_fen: fen, prev_move: myMove, current_eval: newEval, moves: VCGameRoomRef.current!.moves + 1, phase: newSuddenDeath, strikes: newStrikes, status: newStatus, winner: winner, sudden_death_eval: newSuddenDeathEval, host_best_eval: newHostEval, guest_best_eval: newGuestEval })
           .eq("id", VCGameRoomRef.current!.id)
         
+        // start analysis
+        findBestMove("vc", afterPos, fen, myMove);
+
         // wait until not my turn
         if (isHost) {
           await waitUntil(() => {
@@ -1465,8 +1546,12 @@ function App() {
       } else { 
         // set small board to fen 
         setVCPosition(fen);
+        setVCArrows([]);
+        setVCSquares({});
         // display user's turn
-        //setSmallOverHead(null);
+        let oppUser = isHost ? VCGameRoomRef.current!.guest_username : VCGameRoomRef.current!.host_username;
+        if (oppUser == null) oppUser = "";
+        setSmallOverHead(oppUser + "'s turn");
         // show analysis?
         // show change in eval
         //setBigOverHead();
@@ -1842,7 +1927,7 @@ function App() {
         }
       });
     }else if(type === "vc"){
-      setVCSquares({
+      setVCBigSquares({
         [cSquare]: {
           backgroundColor: 'rgba(255,0,0,0.2)'
         }
@@ -2004,9 +2089,9 @@ function App() {
     beginPositionRef.current = beginPosition;
     let position = beginPosition;
     if (screen == "versusC") {
-      position = VCBigPosition;
+      position = oldFen;
     }
-    console.log("BEGINUPDATE");
+    console.log("BEGINUPDATE " + position + " oldFen " + oldFen);
     setNonePV("");
     setStockEval(undefined);
     const startIt = async () => {
@@ -2319,37 +2404,55 @@ function App() {
     //setPosHistory(prev => [...prev, chessPos]);
   }
 
-  async function findBestMove(moveType: string, chessPos: string, beforeFen: string = ""): Promise<void> {
+  const FIND_BEST_MOVE_CONFIG = {
+    daily: {
+      setTheArrows: setArrows,
+      setSquares: setDailySquares
+    },
+    vc: {
+      setTheArrows: setVCBigArrows,
+      setSquares: setVCBigSquares
+    },
+    other: {
+      setTheArrows: setArrows,
+      setSquares: setSmallSquares
+    }
+  } as const;    
+
+  async function findBestMove(moveType: string, chessPos: string, beforeFen: string = "", myMove: string = ""): Promise<void> {
     const chessGame = chessGameRef.current;
-    if (!chessGame) return;
-    let fenAfterMove = "";
-    let fenBeforeMove = "";
-    if (moveType === "real"){
+    if (!chessGame) {console.log("no chessgame :(("); return;}
+    const config = screen === "daily" ? FIND_BEST_MOVE_CONFIG["daily"] : screen === "versusC" ? FIND_BEST_MOVE_CONFIG["vc"] : FIND_BEST_MOVE_CONFIG["other"];
+    const ourMove = myMove !== "" ? myMove : oldMove;
+    let fenAfterMove = "", fenBeforeMove = "";
+    if (moveType === "real") {
       fenAfterMove = chessGame.fen();
-      //chessGame.ascii
       fenBeforeMove = oldFen;
-    }else{
+    } else if (moveType === "vc") {
+      fenBeforeMove = beforeFen;
       fenAfterMove = chessPos;
-      if (screen === "daily"){
+    } else {
+      fenAfterMove = chessPos;
+      if (screen === "daily") {
         fenBeforeMove = beforeFen;
-      }else{
+      } else {
         fenBeforeMove = posHistory[posHistory.length - 1];
       }
     }
-    if (movesplayed > -3){
+    if (movesplayed > -3) {
       try {
-        console.log("findBestMove started", { moveType, fenAfterMove, fenBeforeMove });
+        console.log("findBestMove started", { moveType, fenAfterMove, fenBeforeMove, ourMove });
         if (moveType !== "analysis"){
-        while (nonePVRef.current === "" && !(showBack2 === true)){
-          console.log("waiting for nonePV" + nonePV);
-          await new Promise(resolve => setTimeout(resolve, 100));
+          while (nonePVRef.current === "" && !(showBack2 === true)){
+            console.log("waiting for nonePV" + nonePV);
+            await new Promise(resolve => setTimeout(resolve, 100));
+          }
         }
-      }
         console.log("done waiting " + nonePV + " | " + nonePVRef.current);
         let result = nonePVRef.current;
-        if(oldMove !== nonePVRef.current.split(" ")[0]) {
-          result = (await workerD.getBestLine(chessPosition, 18)).pv;
-        }else{
+        if (ourMove !== nonePVRef.current.split(" ")[0]) {
+          result = screen === "versusC" ? (await workerD.getBestLine(chessPos, 18)).pv : (await workerD.getBestLine(chessPosition, 18)).pv;
+        } else {
           console.log("skipping findBestMove evaluation");
         }
         const pv = result;
@@ -2357,12 +2460,10 @@ function App() {
         const bestMove = pv?.split(" ")?.[0];
         const bestResponse = pv?.split(" ")?.[1];
         const nextResponse = pv?.split(" ")?.[2];
-
         /*const [result, result2] = await Promise.all([
           workerA.getBestLine(fenAfterMove, 18).then(r => { console.log("workerA done", r); return r; }),
           workerB.getBestLine(fenBeforeMove, 18).then(r => { console.log("workerB done", r); return r; }),
         ]);*/
-        
         if (showBack2 === true && moveType === "analysis"){
           const lines = await workerB.getMultiPV(fenAfterMove, 18, 3);
           const maxMoves = 6;
@@ -2373,82 +2474,61 @@ function App() {
                 .split(" ")
                 .slice(0, maxMoves)
                 .join(" ");
-
-              if (line.mate !== null) {
-                return `#${line.mate} ${shortPv}`;
-              }
-              
+              if (line.mate !== null) { return `#${line.mate} ${shortPv}`; }
               if (line.cp !== null) {
                 if (fenAfterMove.split(" ")[1] === "b" && line.cp !== null) {
                   line.cp = -line.cp;
                 }
                 return `${line.cp > 0 ? "+" : ""}${(line.cp / 100).toFixed(2)} ${shortPv}`;
               }
-
               return null;
             })
             .filter(Boolean)
             .join("\n");
-
           setDisplayEval(formatted);
         };
 
         let pv2 = nonePVRef.current;
-        if(moveType === "analysis"){
+        if (moveType === "analysis") {
           pv2 = (await workerA.getBestLine(fenBeforeMove, 18)).pv;
         }
         const bestMove2 = pv2?.split(" ")?.[0];
-        
-        if (oldMove === bestMove2){
-          setArrows(
-          nextResponse
-            ? [
-                {
-                  startSquare: nextResponse.substring(0, 2) as Square,
-                  endSquare: nextResponse.substring(2, 4) as Square,
-                  color: "rgb(0, 128, 0)",
-                },
-                ...(bestResponse
-                  ? [{
-                      startSquare: bestResponse.substring(0, 2) as Square,
-                      endSquare: bestResponse.substring(2, 4) as Square,
-                      color: "rgb(0, 128, 0)",
-                    }]
-                  : []),
-              ]
-            : []
+        console.log("ourMove: " + ourMove);
+        if (ourMove === bestMove2) { // fix this whole function can be simplified down a lot
+          config.setTheArrows(
+            nextResponse
+              ? [
+                  {
+                    startSquare: nextResponse.substring(0, 2) as Square,
+                    endSquare: nextResponse.substring(2, 4) as Square,
+                    color: "rgb(0, 128, 0)",
+                  },
+                  ...(bestResponse
+                    ? [{
+                        startSquare: bestResponse.substring(0, 2) as Square,
+                        endSquare: bestResponse.substring(2, 4) as Square,
+                        color: "rgb(0, 128, 0)",
+                      }]
+                    : []),
+                ]
+              : []
           );
-          if (screen === "daily"){
-            setDailySquares(prev => {
-              const newSquareStyles = {
-                ...prev
-              };
-              newSquareStyles[oldMove.substring(0, 2)] = {
-                backgroundColor: "rgba(0, 128, 0, 0.2)"
-              };
-              newSquareStyles[oldMove.substring(2, 4)] = {
-                backgroundColor: "rgba(0, 128, 0, 0.2)"
-              };
-              return newSquareStyles;
-            });
-          }else{
-            setSmallSquares(prev => {
-              const newSquareStyles = {
-                ...prev
-              };
-              newSquareStyles[oldMove.substring(0, 2)] = {
-                backgroundColor: "rgba(0, 128, 0, 0.2)"
-              };
-              newSquareStyles[oldMove.substring(2, 4)] = {
-                backgroundColor: "rgba(0, 128, 0, 0.2)"
-              };
-              return newSquareStyles;
-            });
-          }
-        }else{
-          console.log("not best move: " + oldMove + " " + bestMove2);
-          if(oldMove !== '' && bestMove2 !== ''){
-            setArrows(
+          config.setSquares(prev => {
+            const newSquareStyles = {
+              ...prev
+            };
+            newSquareStyles[ourMove.substring(0, 2)] = {
+              backgroundColor: "rgba(0, 128, 0, 0.2)"
+            };
+            newSquareStyles[ourMove.substring(2, 4)] = {
+              backgroundColor: "rgba(0, 128, 0, 0.2)"
+            };
+            return newSquareStyles;
+          });
+        } else {
+          console.log("not best move: " + ourMove + " " + bestMove2);
+          if(ourMove !== '' && bestMove2 !== ''){
+            config.setTheArrows(
             bestMove
               ? [
                   {
@@ -2482,45 +2562,24 @@ function App() {
             );
           };
           if (movesplayed > -1) {
-            if (screen === "daily"){
-              setDailySquares(prev => {
-                const newSquareStyles = {
-                  ...prev
-                };
-                newSquareStyles[bestMove2.substring(0, 2)] = {
-                  backgroundColor: "rgba(0, 128, 0, 0.2)"
-                };
-                newSquareStyles[bestMove2.substring(2, 4)] = {
-                  backgroundColor: "rgba(0, 128, 0, 0.2)"
-                };
-                newSquareStyles[oldMove.substring(0, 2)] = {
-                  backgroundColor: 'rgba(255, 0, 0, 0.2)'
-                };
-                newSquareStyles[oldMove.substring(2, 4)] = {
-                  backgroundColor: 'rgba(255, 0, 0, 0.2)'
-                };
-                return newSquareStyles;
-              });
-            }else{
-              setSmallSquares(prev => {
-                const newSquareStyles = {
-                  ...prev
-                };
-                newSquareStyles[bestMove2.substring(0, 2)] = {
-                  backgroundColor: "rgba(0, 128, 0, 0.2)"
-                };
-                newSquareStyles[bestMove2.substring(2, 4)] = {
-                  backgroundColor: "rgba(0, 128, 0, 0.2)"
-                };
-                newSquareStyles[oldMove.substring(0, 2)] = {
-                  backgroundColor: 'rgba(255, 0, 0, 0.2)'
-                };
-                newSquareStyles[oldMove.substring(2, 4)] = {
-                  backgroundColor: 'rgba(255, 0, 0, 0.2)'
-                };
-                return newSquareStyles;
-              });
-            }
+            config.setSquares(prev => {
+              const newSquareStyles = {
+                ...prev
+              };
+              newSquareStyles[bestMove2.substring(0, 2)] = {
+                backgroundColor: "rgba(0, 128, 0, 0.2)"
+              };
+              newSquareStyles[bestMove2.substring(2, 4)] = {
+                backgroundColor: "rgba(0, 128, 0, 0.2)"
+              };
+              newSquareStyles[ourMove.substring(0, 2)] = {
+                backgroundColor: 'rgba(255, 0, 0, 0.2)'
+              };
+              newSquareStyles[ourMove.substring(2, 4)] = {
+                backgroundColor: 'rgba(255, 0, 0, 0.2)'
+              };
+              return newSquareStyles;
+            });
           }
         }
       } catch (err) {
@@ -4552,7 +4611,7 @@ function App() {
       } else if (screen === "versusHP"){
         setHPSquares({});
       } else if (screen === "versusC"){
-        setVCSquares({});
+        setVCBigSquares({});
       } else {
         setOptionSquares({});
       }
@@ -4577,14 +4636,14 @@ function App() {
     } else if (screen === "versusHP") {
       setHPSquares(newSquares);
     } else if (screen === "versusC") {
-      setVCSquares(newSquares);
+      setVCBigSquares(newSquares);
     } else {
       setOptionSquares(newSquares);
     }
     return true;
   }
-  /*function sanToUci(sanMove: string): string {
-    const openingMover = new Chess();
+  /*function sanToUci(fen: string, sanMove: string): string {
+    const openingMover = new Chess(fen);
     try {
       const moveData = openingMover.move(sanMove);
       if (!moveData) return "";
@@ -5041,7 +5100,7 @@ function App() {
         to: square,
         promotion: 'q'
       });
-      setOldMove(moveFrom + square);
+      //setOldMove(moveFrom + square);
       //setHPPosition(chessGame.fen());
       setPosHistory([chessPosition]);
       //chooseBFen(sendthatfen, moveFrom + square);
@@ -5060,9 +5119,11 @@ function App() {
     if (screen == "versusHP") {
       setHPSquares({});
     } else {
-      setVCSquares({});
+      setVCBigSquares({});
+      setVCBigPosition(chessGame.fen());
     }
     myMoveRef.current = moveFrom + square;
+    if (screen === "versusC") {console.log("setting oldMove to " + moveFrom + square); setOldMove(moveFrom + square);}
     myMoveSubmittedRef.current = true;
     /*console.log("GETTING EVAL" + chessGame.fen());
     let myEval = 10000;
@@ -5852,7 +5913,9 @@ function App() {
           {
             ClassicGameRoom?.status === "active" ? (
             <div>
+              <div className="strikes-overhead">{strikes}</div>
               <div className="game-container">
+                <div className="small-overhead">{smallOverHead}</div>
                 <div className="board-layer">
                   <div className="boards">
                     <div id ="board1">
@@ -5867,6 +5930,15 @@ function App() {
                     </div>
                   </div>
                 </div>
+                <div
+                  className={`overlay ${showEffex ? "overlay-front" : "overlay-back"}`}
+                >
+                  <div className="effex-box">
+                    <h3>{showEffex}</h3>
+                  </div>
+                  {/* result UI */}
+                </div>
+
               </div>
               <div style={{ display: "flex", justifyContent: "space-between", padding: "1rem" }}>
                 <div>
@@ -5876,15 +5948,34 @@ function App() {
                   <p>Opponent time: {opponentClock}s</p>
                 </div>
               </div>
-              <div className={`versusc-evals-graph ${DisplayEval !== "" ? "show" : "hide"}`} style={{ display: "flex", justifyContent: "space-between", padding: "1rem" }}>{DisplayEval}</div>
             </div> // fix versusc evals graph
           ) : ClassicGameRoom?.status === "finished" ? (
             <div>
               <h3>Game Over!</h3>
               <p>{
-                ((isHost && ClassicGameRoom.turn === "whost") || (!isHost && ClassicGameRoom.turn === "wguest"))
-                  ? "You win!" : ClassicGameRoom.guest_username + " wins"
+                ((isHost && ClassicGameRoom.winner === "host") || (!isHost && ClassicGameRoom.winner === "guest"))
+                  ? "You win!" : ClassicGameRoom.guest_username + " wins" // fix host_username
               }</p>
+              <div
+                className={`overlay ${gameResult ? "overlay-front" : "overlay-back"}`}
+              >
+                <div className="result-box">
+                  <h2>{gameResult}</h2>
+                  <EvalGraph evals={evalHistory} bPosHistory={bPosHistory} bColors={bColors} onJumpToMove={handleJumpToMove}/>
+                  <h3>Past Games</h3>
+                  <ul>
+                    {gameHistory
+                    //only take most recent 20 games
+                      .filter((_, index) => index < 20)
+                      .map((game) => (
+                      <li key={game.id}>
+                        {new Date(game.created_at).toLocaleDateString()} ({game.result}) — {game.accuracy.toFixed(1)}%, {game.opening}
+                      </li>
+                    ))}
+                  </ul>
+                </div>
+                {/* result UI */}
+              </div>
               <button onClick={() => { setClassicGameRoom(null); setScreen("title"); }}>
                 Back to Menu
               </button>
@@ -6033,29 +6124,29 @@ function App() {
         <div
           className={`aoverlay ${showPopup ? "aoverlay-front" : "aoverlay-back"}`}
         >
-        <div className="popup-box">
-          <h3>{showPopup}</h3>
-        </div>
+          <div className="popup-box">
+            <h3>{showPopup}</h3>
+          </div>
           {/* result UI */}
         </div>
         <div
           className={`overlay ${gameResult ? "overlay-front" : "overlay-back"}`}
         >
-        <div className="result-box">
-          <h2>{gameResult}</h2>
-          <EvalGraph evals={evalHistory} bPosHistory={bPosHistory} bColors={bColors} onJumpToMove={handleJumpToMove}/>
-          <h3>Past Games</h3>
-          <ul>
-            {gameHistory
-            //only take most recent 20 games
-              .filter((_, index) => index < 20)
-              .map((game) => (
-              <li key={game.id}>
-                {new Date(game.created_at).toLocaleDateString()} ({game.result}) — {game.accuracy.toFixed(1)}%, {game.opening}
-              </li>
-            ))}
-          </ul>
-        </div>
+          <div className="result-box">
+            <h2>{gameResult}</h2>
+            <EvalGraph evals={evalHistory} bPosHistory={bPosHistory} bColors={bColors} onJumpToMove={handleJumpToMove}/>
+            <h3>Past Games</h3>
+            <ul>
+              {gameHistory
+              //only take most recent 20 games
+                .filter((_, index) => index < 20)
+                .map((game) => (
+                <li key={game.id}>
+                  {new Date(game.created_at).toLocaleDateString()} ({game.result}) — {game.accuracy.toFixed(1)}%, {game.opening}
+                </li>
+              ))}
+            </ul>
+          </div>
           {/* result UI */}
         </div>
       {moveInfos.length > 0 && (

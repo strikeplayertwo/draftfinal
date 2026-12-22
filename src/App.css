@@ -197,6 +197,19 @@
   font-size: 1rem;
 }
 
+.small-overhead {
+  font-size: 1.1rem;
+  font-family: "Times New Roman", Times, serif;
+  position: relative;
+  align-items: center;
+  right: -50px;
+  top: 50px;
+}
+
+.strikes-overhead {
+  font-size: 3rem;
+}
+
 .multBar {
   font-size: 3rem;
   border-radius: 9px;
