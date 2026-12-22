@@ -445,7 +445,6 @@ function App() {
   const [smallOverHead, setSmallOverHead] = useState<string>("");
   const [bigOverHead, setBigOverHead] = useState<string>("");
   const [strikes, setStrikes] = useState<string>("");
-  const [sudden, setSudden] = useState<number>(0);
 
   const MULT_COLORS: Record<number, string> = {
     1: 'rgba(50, 0, 200, 1)', 2: 'rgb(147, 0, 200)', 3: 'rgb(197, 0, 200)', 4: 'rgb(200, 110, 0)'
@@ -1316,17 +1315,15 @@ function App() {
       } else if (VCGameRoomRef.current!.strikes == 3) {
         setStrikes("❌❌❌");
       }
-      if (VCGameRoomRef.current!.phase == 1 && sudden == 0) {
+      if (VCGameRoomRef.current!.phase == 1 && VCGameRoomRef.current!.strikes == 0 && strikes == "") {
         console.log("SUDDEN DEATH");
         setStrikes("✖️✖️✖️");
         setShowEffex("SUDDEN DEATH");
         stopEffex();
-        setSudden(1);
-      } else if (VCGameRoomRef.current!.phase == 2 && sudden == 1) {
+      } else if (VCGameRoomRef.current!.phase == 2 && strikes != "✖️") {
         setStrikes("✖️");
         setShowEffex("STEAL!");
         stopEffex();
-        setSudden(2);
       }
 
       if (isMyTurn) { 
@@ -1467,7 +1464,7 @@ function App() {
         // update sudden_death_phase (if applicable), strikes (if applicable), status (if applicable)
         let newSuddenDeath = VCGameRoomRef.current!.phase, newStrikes = VCGameRoomRef.current!.strikes, newStatus = VCGameRoomRef.current!.status, winner = null, newSuddenDeathEval = VCGameRoomRef.current!.sudden_death_eval;
         let newGuestEval = Math.min(VCGameRoomRef.current!.guest_best_eval, newEval), newHostEval = Math.max(VCGameRoomRef.current!.host_best_eval, newEval);
-        if (newSuddenDeath > 0 && calculateWinProbDiff(ourEval,bestEval) >= 5) {
+        if (newSuddenDeath > 0 && calculateWinProbDiff(ourEval,bestEval) >= 5 && isHost == lastEval > 0) {
           newStrikes++;
           setShowEffex("Strike❌");
           stopEffex();
