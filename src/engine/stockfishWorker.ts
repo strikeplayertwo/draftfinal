@@ -142,7 +142,7 @@ export function createPersistentWorker() {
         processNext();
       });
     },
-    getEval(fen: string, depth = 18): Promise<number> {
+    getEval(fen: string, depth = 18, isVC = false): Promise<number> {
         return new Promise((resolve) => {
         queue.push(() => {
             currentResolve = (result) => {
@@ -151,6 +151,9 @@ export function createPersistentWorker() {
                 return;
               }
               if (result.mate !== null) {
+                if (isVC) {
+                  const value = result.mate > 0 ? 1000.1 : -1000.1; resolve(value);
+                }
                 const rawValue = result.mate > 0 ? Math.trunc((1000.1 - (result.mate * 100)) * 10) / 10 : Math.trunc((-1000.1 - (result.mate * 100)) * 10) / 10;
                 if(((Math.abs(rawValue) * 10) % 10 === 9) && result.mate > 0){
                   console.log("Mate over 20 brah");

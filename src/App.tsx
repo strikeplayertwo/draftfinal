@@ -1277,7 +1277,7 @@ function App() {
       while (attempts < Math.min(daFens.length * 3, 100)) {
         const newFen = daFens[Math.floor(Math.random() * daFens.length)];
         if (!newFen) { attempts++; continue; }
-        const evalB = await workerA.getEval(newFen, 10);
+        const evalB = await workerA.getEval(newFen, 10, true);
         if (evalB == 0) { firstFen = newFen; break; }
         attempts++;
       } // fix - what if firstFen not found?
@@ -1327,11 +1327,6 @@ function App() {
       }
 
       if (isMyTurn) { 
-        /*setOldEval(newevalB);
-        const difference = evalA - newevalB;
-        setDif(difference);
-        setBPosHistory(prev => [...prev, fen]);*/
-
         // set big board to fen 
         setVCBigPosition(fen);
         setVCBigArrows([]);
@@ -1422,7 +1417,7 @@ function App() {
         if(stockfishMove !== myMove){
           console.log(stockfishMove + " not equals " + myMove);
           console.log("GETTING EVAL" + chessGame.fen());
-          ourEval = -1 * await workerC.getEval(chessGame.fen(), 20);
+          ourEval = -1 * await workerC.getEval(chessGame.fen(), 20, true);
           if(Math.abs(ourEval) > 1000){
             const [daOurEval, potMate] = await resolveEval(chessGame.fen(), 16, ourEval * -1);
             ourEval = -1 * daOurEval;
@@ -1457,7 +1452,8 @@ function App() {
           console.log(stockfishMove + " equals " + myMove);
         }
         let ourEvalDif = Math.min(ourEval - bestEval, 0) // don't allow brilliants to raise eval
-        let newEval = isHost ? lastEval + ourEvalDif : lastEval - ourEvalDif;
+        const multiplier = 1 + (0.25 * (VCGameRoomRef.current!.moves / 5))
+        let newEval = isHost ? lastEval + (ourEvalDif * multiplier) : lastEval - (ourEvalDif * multiplier);
         setBColors(prev => [...prev, "rgb(0, 255, 55)"]);
 
         // Update turn, current_fen, prev_fen, prev_move, current_eval
@@ -1465,6 +1461,10 @@ function App() {
         let newSuddenDeath = VCGameRoomRef.current!.phase, newStrikes = VCGameRoomRef.current!.strikes, newStatus = VCGameRoomRef.current!.status, winner = null, newSuddenDeathEval = VCGameRoomRef.current!.sudden_death_eval;
         let newGuestEval = Math.min(VCGameRoomRef.current!.guest_best_eval, newEval), newHostEval = Math.max(VCGameRoomRef.current!.host_best_eval, newEval);
         if (newSuddenDeath > 0 && calculateWinProbDiff(ourEval,bestEval) >= 5 && isHost == lastEval > 0) {
+          // check for eval crossing 0
+          if (newSuddenDeath === 1 && ((lastEval > 0) !== (newEval > 0))) {
+            newStrikes = 2; console.log("STRIKEOUT! Crossed 0");
+          }
           newStrikes++;
           setShowEffex("Strike❌");
           stopEffex();
@@ -1478,13 +1478,14 @@ function App() {
           }
         }
         if (newSuddenDeath == 0) {
-          if (VCGameRoomRef.current!.moves == 29 || Math.abs(newEval) >= 700) {
+          if (VCGameRoomRef.current!.moves == 29 || Math.abs(newEval) >= 600) {
             newSuddenDeath = 1;
             newSuddenDeathEval = newEval;
-            console.log("SUDDEN DEATH");
             setStrikes("✖️✖️✖️");
             setShowEffex("SUDDEN DEATH");
             stopEffex();
+            newEval = newEval > 0 ? 600 : -600; // reset sudden death eval
+            console.log("SUDDEN DEATH");
           }
         } else if (newSuddenDeath == 1 && newStrikes == 3) {
           newSuddenDeath = 2; newStrikes = 0;
@@ -1504,8 +1505,14 @@ function App() {
         // find new pos near updated eval
         console.log("fens " + fens.length + " daFens " + daFens.length);
         let searchEval = isHost ? newEval * -1 : newEval * 1; // account for eval sign
-        if (VCGameRoomRef.current!.phase > 0) {searchEval *= 1.2;}
-        let foundPos = await getPosNearEval(searchEval, daFens, 800, false, false, "VC"); // pos becomes chessgame.fen
+        if (VCGameRoomRef.current!.phase > 0) {searchEval *= 1.1;}
+        let foundPos = false;
+        if (Math.abs(searchEval) >= 1000) {
+          console.log("WIN!!!" + searchEval);
+          foundPos = await getPosNearEval(searchEval, daFens, 800, false, false, "VC", true); // pos becomes chessgame.fen         
+        } else {
+          foundPos = await getPosNearEval(searchEval, daFens, 800, false, false, "VC"); // pos becomes chessgame.fen
+        }
         const newPos = chessGame.fen();
         console.log(foundPos + " pos: " + newPos);
         // handle foundPos is false or if found mate
@@ -2108,7 +2115,7 @@ function App() {
         }catch (error){
           console.log("EVALERROR" + error);
         }
-        const stockfishEval = await workerB.getEval(stockGame.fen(), 20);
+        const stockfishEval = screen == "versusC" ? await workerB.getEval(stockGame.fen(), 20, true) : await workerB.getEval(stockGame.fen(), 20);
         console.log("NONEPV " + bestLine?.pv);
         setStockEval(stockfishEval);
       } catch (error) {
@@ -4420,12 +4427,20 @@ function App() {
     setDisplayAlerts(formatted);
   }
 
-  async function getPosNearEval(evalA: number, fens: string[], maxAttempts: number, stake3: boolean, dealWithMate: boolean, type: string) : Promise<boolean> {
+  async function getPosNearEval(evalA: number, fens: string[], maxAttempts: number, stake3: boolean, dealWithMate: boolean, type: string, VCMate = false) : Promise<boolean> {
     const chessGame = chessGameRef.current;
     if (!chessGame) {
       console.log("no chessgame :("); 
       return false;
     } else {console.log("chessgame :)");}
+    if (VCMate) {
+      while (true) { // fix infite mate search -- have fallback mate position
+        let newFens = fens[Math.floor(Math.random() * fens.length)];
+        let evalB = await workerC.getEval(newFens, 10, true);
+        if (evalB > 1001) { evalB = await workerC.getEval(newFens, 18, true); }
+        if (evalB === (evalA > 0 ? 1000.1 : -1000.1)) { chessGame.load(newFens); return true; }
+      }
+    }
     let attempts = 0;
     let newFens = "";
     let newevalB = 10000;
@@ -4451,7 +4466,7 @@ function App() {
         newFens = fens[Math.floor(Math.random() * fens.length)];
       }
       console.log(bPosHistory + " | " + bigChessPosition + " | " + newFens);
-      let evalB = await workerC.getEval(newFens, 10);
+      let evalB = screen == "versusC" ? await workerC.getEval(newFens, 10, true) : await workerC.getEval(newFens, 10);
       let daMate = "";
       let highRes = false;
       if(Math.abs(evalB) > 1000 && Math.abs(evalA) > 300 && Math.abs(evalA) > Math.abs(evalB) * 0.5){
@@ -4503,7 +4518,7 @@ function App() {
       }
       if (Math.abs(evalA) < 50){
         if ((evalA - evalB <= 30) && (evalA - evalB >= -30)){
-          newevalB = await workerD.getEval(newFens, 18); 
+          newevalB = screen == "versusC" ? await workerD.getEval(newFens, 18, true) : await workerD.getEval(newFens, 18);
           console.log("Success 1! Elo Within 30 " + evalA + " " + evalB + " " + newevalB + " difference");
           break;
         }
@@ -4513,7 +4528,7 @@ function App() {
         if(highRes === true){
           // fix what does this do
         }else{
-          newevalB = await workerC.getEval(newFens, 18);
+          newevalB = screen == "versusC" ? await workerC.getEval(newFens, 18, true) : await workerC.getEval(newFens, 18);
           deepMate = false;
           if(Math.abs(newevalB) > 1000 && Math.abs(evalA) > 300 && Math.abs(evalA) > Math.abs(newevalB) * 0.5){
             const [daNewEvalB] = await resolveEval(newFens, 16, newevalB);
@@ -4546,7 +4561,7 @@ function App() {
         if(highRes === true){
           
         }else{
-          newevalB = await workerB.getEval(chessGame.fen(), 18);
+          newevalB = screen == "versusC" ? await workerB.getEval(chessGame.fen(), 18, true) : await workerB.getEval(chessGame.fen(), 18);
           deepMate = false;
           if(Math.abs(newevalB) > 1000 && Math.abs(evalA) > 300 && Math.abs(evalA) > Math.abs(newevalB) * 0.5){
             const [daNewEvalB] = await resolveEval(chessGame.fen(), 16, newevalB);
@@ -5122,16 +5137,6 @@ function App() {
     myMoveRef.current = moveFrom + square;
     if (screen === "versusC") {console.log("setting oldMove to " + moveFrom + square); setOldMove(moveFrom + square);}
     myMoveSubmittedRef.current = true;
-    /*console.log("GETTING EVAL" + chessGame.fen());
-    let myEval = 10000;
-    try {
-      myEval = -1 * await workerD.getEval(chessGame.fen(), 20);
-    } catch (e) {
-      console.log(e);
-    }
-    console.log("SUBMITTING EVAL" + myEval);
-    myEvalRef.current = myEval;
-    myEvalSubmittedRef.current = true;*/
   }
 
   async function beginOnSquareClick({
